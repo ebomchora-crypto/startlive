@@ -132,6 +132,9 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
         opts.saveSettings?.(settings);
         hub.broadcast({ type: 'settings', settings });
         break;
+      case 'reset':
+        hub.broadcast({ type: 'control', action: 'reset' });
+        break;
       case 'simulate':
         if (msg.event && typeof msg.event === 'object') dispatch(msg.event);
         break;

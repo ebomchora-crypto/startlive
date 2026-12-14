@@ -60,6 +60,8 @@ export default function OverlayPage() {
               keepMuted();
             } else if (msg.type === 'event') {
               session.handleEvent(msg.event);
+            } else if (msg.type === 'control' && msg.action === 'reset') {
+              session.reset();
             }
           },
         });
@@ -79,8 +81,8 @@ export default function OverlayPage() {
         const ev: LiveEvent[] = [
           { type: 'comment', user, text: 'x', command: dirs[Math.floor(Math.random() * 4)]! },
         ];
-        if (n % 25 === 0) ev.push({ type: 'gift', user, giftName: 'Rose', coins: 1, count: 1, tier: 'small' });
-        if (n % 70 === 0) ev.push({ type: 'gift', user, giftName: 'Leão', coins: 29999, count: 1, tier: 'big' });
+        if (n % 25 === 0) ev.push({ type: 'gift', user, giftName: 'Rosa', coins: 1, count: 1, giftId: 'rose', effect: { kind: 'apples', amount: 1 } });
+        if (n % 70 === 0) ev.push({ type: 'gift', user, giftName: 'Perfume', coins: 20, count: 1, giftId: 'perfume', effect: { kind: 'bombs', amount: 5 } });
         if (n % 55 === 0) ev.push({ type: 'follow', user });
         if (n % 40 === 0) ev.push({ type: 'like', user, count: 100 });
         ev.forEach((e) => session.handleEvent(e));

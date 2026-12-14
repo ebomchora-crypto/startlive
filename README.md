@@ -54,7 +54,7 @@ Abra esse link: o token é salvo no seu navegador e some da barra de endereço. 
 ## Testar com o simulador (sem estar ao vivo)
 
 1. Com o painel conectado ao worker, veja a **Pré-visualização** da overlay ao lado.
-2. Use o **Simulador de eventos**: comentários cima/baixo/esquerda/direita, presente rosa, presente grande,
+2. Use o **Simulador de eventos**: comentários cima/baixo/esquerda/direita, um botão para cada presente da tabela,
    novo seguidor, rajada de likes, comentário aleatório, compartilhamento e um “enxame de 8 votos”.
 3. Cada clique usa um nome de usuário falso e passa pelos **mesmos filtros** de uma live real (antispam, parser).
    O quadro **Eventos recebidos** mostra o que o worker aceitou e o que ignorou.
@@ -104,14 +104,15 @@ https://SEU-FRONT/overlay?ws=<URL do worker>&token=<token da overlay>
 | Comandos | `cima` `baixo` `esquerda` `direita`, setas `↑ ↓ ← →` (e emojis ⬆️⬇️⬅️➡️) e `w a s d`. Sem diferenciar maiúsculas nem acentos. O comentário **inteiro** precisa ser o comando (“vai pra cima” não conta). |
 | Votação | Os comandos numa janela (padrão **1 s**) são contados; a direção mais votada vence no próximo passo. **Cada pessoa vale 1 voto por janela** (o último vale), então um troll sozinho não controla o jogo. Empate: vence quem chegou primeiro ao total. |
 | Inverter | A cobra **nunca** inverte 180° de uma vez. |
-| Piloto automático | Padrão **Total**: a cobra joga o tempo todo e **não morre**. Usa um ciclo hamiltoniano (caminho que passa por todas as casas) com atalhos seguros até as maçãs. O chat manda na direção sempre que a jogada é segura; se o voto levaria à morte, a IA desvia. Quando o chat para de votar, a IA vai atrás das maçãs. Em testes simulados (60 partidas) **zerou o jogo em 100%, sem morrer**. Modos: *Total*, *Anti-batida* (segue o chat sem jogadas fatais) e *Desligado* (como no jogo clássico). |
-| Zerar o jogo | Encher o tabuleiro inteiro mostra “🏆 ZEROU O JOGO!” e reinicia sozinho. Tempo aproximado até zerar com piloto Total: pequeno ≈ 13 min em velocidade 8 (≈ 7 min na 14); médio ≈ 30 min em velocidade 8; grande ≈ 1h+. Aumente a velocidade para zerar mais rápido. |
+| Piloto automático | Padrão **Total**: a cobra joga o tempo todo e **segue a maçã pelo caminho mais curto** (nada de ficar rodando pela borda). Antes de cada trajeto ela simula o percurso e só vai se, depois de comer, ainda conseguir alcançar a própria cauda (não se encurrala); senão ganha tempo com uma jogada segura. Bombas são tratadas como parede. O chat manda na direção sempre que a jogada é segura; se o voto levaria à morte, a IA desvia. Em simulações (24 partidas) **nunca morreu**, enchendo ~90–99% do tabuleiro; zerar 100% acontece em parte das partidas (a reta final é difícil para o caminho mais curto). Modos: *Total*, *Anti-batida* e *Desligado*. |
+| Zerar o jogo | Encher o tabuleiro inteiro mostra “🏆 ZEROU O JOGO!” e reinicia sozinho. Velocidade maior = rodada mais rápida. |
 | Maçã | +1 bloco e +1 ponto. **Maçã dourada** (a cada 100 likes): +5 pontos. |
 | Game over | Bater na parede ou no corpo encerra a rodada, mostra a pontuação, **espera 5 s e reinicia sozinho**. Toda rodada começa com uma contagem “Prepare-se” de 3 s (votos já valem). |
-| Presente pequeno | Cobra cresce 1 bloco + alerta com o nome. |
-| Presente grande | Efeito especial configurável: ⚡ turbo 10 s · 🛡️ escudo (salva de uma batida, vale 30 s) · 🍎 chuva de maçãs · ou aleatório. “Grande” = moedas × quantidade ≥ limite (padrão 100). |
+| Presentes | Tabela no painel (com a arte oficial dos presentes): **Rosa** 1 🍎 · **Rosa mais cara** (“Rosa” de 10 moedas) 10 🍎 · **Fogos de artifício** 20 🍎 · **Perfume** 5 💣 · **Rosquinha** 10 💣 · **Chapéu e Bigode** 30 💣 · **Galáxia** = 🌌 “live encerrada”. Vale por unidade (combo ×3 = ×3). Presente fora da tabela = 1 🍎. Edite em `packages/shared/src/gifts.ts`. |
+| Bombas | Aparecem longe da cabeça, somem em 15 s e matam como a parede (vida/escudo salvam). Máx. 18% do tabuleiro. Maçãs extras: máx. 12%. |
 | Novo seguidor | Alerta de boas-vindas + **+1 vida extra** (máx. 3). Vida/escudo salvam de uma batida e viram a cobra para um lado livre. |
-| Ranking | Top 5 da sessão: +1 por comando vencedor, +5 por presente pequeno, +15 por presente grande. |
+| Galáxia | Para o jogo e mostra “LIVE ENCERRADA” com o nome de quem mandou. **Não encerra a live do TikTok de verdade** (isso é impossível por aqui). Use o botão **🔄 Reiniciar jogo** do painel para voltar. |
+| Ranking | Top 5 da sessão: +1 por comando vencedor e pontos por presente (1 por maçã/bomba, até 200; Galáxia 200). |
 | Placar | Pontos, tamanho, recorde da sessão e tempo da rodada. |
 
 > **Estado:** o jogo roda dentro da overlay. Recarregar a fonte no OBS zera recorde e ranking da sessão
@@ -120,8 +121,7 @@ https://SEU-FRONT/overlay?ws=<URL do worker>&token=<token da overlay>
 ## Configurações (painel)
 
 Piloto automático · velocidade · tamanho do tabuleiro (pequeno 12×14, médio 14×18, grande 18×22) · tempo de votação · sons ·
-efeitos de presente (desligado = presentes só geram alerta e ranking) · efeito do presente grande ·
-valor mínimo (moedas) do presente grande. Ficam salvas no `localStorage` do navegador do painel e no
+efeitos de presente (desligado = presentes só geram alerta e ranking). Ficam salvas no `localStorage` do navegador do painel e no
 `data/settings.json` do worker; o painel reenvia ao worker sempre que conecta.
 
 ---

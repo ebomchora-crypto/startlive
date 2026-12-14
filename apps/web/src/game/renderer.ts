@@ -257,9 +257,11 @@ export class OverlayRenderer {
       else this.drawApple(ctx, cx, cy, cell, t);
     }
 
+    this.drawBombs(ctx, s);
     this.drawSnake(ctx, s);
 
-    if (e.phase === 'gameover') this.drawGameOver(ctx, s);
+    if (e.phase === 'ended') this.drawEnded(ctx, s);
+    else if (e.phase === 'gameover') this.drawGameOver(ctx, s);
     else if (e.readyLeft > 0) this.drawReady(ctx, s);
   }
 
@@ -433,6 +435,88 @@ export class OverlayRenderer {
     ctx.font = `700 36px ${FONT}`;
     ctx.fillStyle = '#9be7ff';
     ctx.fillText('Comente a direção para guiar a cobra!', cx, cy + 190);
+  }
+
+  private images = new Map<string, HTMLImageElement>();
+  /** Carrega (uma vez) e devolve a imagem se já estiver pronta. */
+  private image(src: string): HTMLImageElement | null {
+    let img = this.images.get(src);
+    if (!img) {
+      img = new Image();
+      img.src = src;
+      this.images.set(src, img);
+    }
+    return img.complete && img.naturalWidth > 0 ? img : null;
+  }
+
+  private drawBombs(ctx: CanvasRenderingContext2D, s: GameSession): void {
+    const cell = this.cell;
+    const t = s.now / 1000;
+    for (const b of s.engine.bombs) {
+      const cx = this.bx + (b.x + 0.5) * cell;
+      const cy = this.by + (b.y + 0.5) * cell + 2;
+      const r = cell * 0.36;
+      const dying = b.life < 3000;
+      const blink = dying && Math.floor(t * 8) % 2 === 0;
+      ctx.save();
+      ctx.shadowColor = 'rgba(255,61,113,0.8)';
+      ctx.shadowBlur = 14;
+      const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r);
+      g.addColorStop(0, blink ? '#ff8fab' : '#6b6b85');
+      g.addColorStop(1, blink ? '#ff3d71' : '#14141f');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      // pavio
+      ctx.strokeStyle = '#d9b27a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(cx + r * 0.3, cy - r * 0.8);
+      ctx.quadraticCurveTo(cx + r * 0.7, cy - r * 1.3, cx + r * 0.5, cy - r * 1.5);
+      ctx.stroke();
+      ctx.fillStyle = Math.floor(t * 10) % 2 === 0 ? '#ffd166' : '#ff7a3d';
+      ctx.beginPath();
+      ctx.arc(cx + r * 0.5, cy - r * 1.5, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private drawEnded(ctx: CanvasRenderingContext2D, s: GameSession): void {
+    const e = s.engine;
+    const cell = this.cell;
+    const w = cell * e.cols;
+    const h = cell * e.rows;
+    const g = ctx.createLinearGradient(0, this.by, 0, this.by + h);
+    g.addColorStop(0, 'rgba(40,10,90,0.94)');
+    g.addColorStop(1, 'rgba(5,5,30,0.96)');
+    ctx.fillStyle = g;
+    rr(ctx, this.bx, this.by, w, h, 18);
+    ctx.fill();
+    const cx = this.bx + w / 2;
+    const cy = this.by + h / 2;
+    const img = this.image('/gifts/galaxy.png');
+    const bob = Math.sin(s.now / 400) * 10;
+    if (img) ctx.drawImage(img, cx - 130, cy - 380 + bob, 260, 260);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 96px ${FONT}`;
+    ctx.fillStyle = '#e8d9ff';
+    ctx.shadowColor = 'rgba(124,77,255,0.9)';
+    ctx.shadowBlur = 28;
+    ctx.fillText('🌌 LIVE ENCERRADA', cx, cy - 60);
+    ctx.shadowBlur = 0;
+    ctx.font = `700 46px ${FONT}`;
+    ctx.fillStyle = '#9be7ff';
+    ctx.fillText(`Galáxia enviada por ${e.endedBy ?? '???'}`, cx, cy + 30);
+    ctx.font = `800 60px ${FONT}`;
+    ctx.fillStyle = '#ffd166';
+    ctx.fillText(`${e.score} pontos • recorde ${e.record}`, cx, cy + 120);
+    ctx.font = `600 36px ${FONT}`;
+    ctx.fillStyle = 'rgba(232,230,255,0.8)';
+    ctx.fillText('Obrigado por assistir!', cx, cy + 200);
   }
 
   private drawGameOver(ctx: CanvasRenderingContext2D, s: GameSession): void {
@@ -670,6 +754,8 @@ export class OverlayRenderer {
       golden: ['#ffd23f', '#ff9f1c'],
       effect: ['#7c4dff', '#00d4ff'],
       save: ['#2d8cff', '#18c99b'],
+      bomb: ['#3a3a4f', '#ff3d71'],
+      end: ['#4a1d96', '#0b0b3b'],
     };
     const [c1, c2] = colors[alert.kind];
     const w = 960;
@@ -701,7 +787,9 @@ export class OverlayRenderer {
     ctx.textAlign = 'center';
     ctx.font = `800 84px ${FONT}`;
     ctx.fillStyle = '#fff';
-    ctx.fillText(alert.emoji, x + 100, y + h / 2 + 4);
+    const img = alert.image ? this.image(alert.image) : null;
+    if (img) ctx.drawImage(img, x + 28, y + h / 2 - 72, 144, 144);
+    else ctx.fillText(alert.emoji, x + 100, y + h / 2 + 4);
     ctx.textAlign = 'left';
     ctx.fillStyle = '#fff';
     ctx.font = `900 44px ${FONT}`;

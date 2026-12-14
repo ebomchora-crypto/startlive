@@ -1,4 +1,5 @@
 import {
+  classifyGift,
   parseCommand,
   SpamGuard,
   type GameSettings,
@@ -32,7 +33,7 @@ export interface Pipeline {
 }
 
 /** Filtros e classificação: antispam, parser de comandos, tamanho do presente. */
-export function createPipeline(getSettings: () => GameSettings, guard = new SpamGuard()): Pipeline {
+export function createPipeline(_getSettings: () => GameSettings, guard = new SpamGuard()): Pipeline {
   const followed = new Set<string>();
 
   return {
@@ -48,14 +49,16 @@ export function createPipeline(getSettings: () => GameSettings, guard = new Spam
         case 'gift': {
           const count = Math.max(1, Math.min(9999, Math.floor(Number(raw.count) || 1)));
           const coins = Math.max(0, Math.floor(Number(raw.coins) || 0));
-          const tier = coins * count >= getSettings().bigGiftMinCoins ? 'big' : 'small';
+          const rawName = cleanText(raw.giftName).slice(0, 40) || 'Presente';
+          const match = classifyGift(rawName, coins);
           return {
             type: 'gift',
             user: cleanName(raw.user),
-            giftName: cleanText(raw.giftName).slice(0, 40) || 'Presente',
+            giftName: match.label,
             coins,
             count,
-            tier,
+            giftId: match.id,
+            effect: match.effect,
           };
         }
         case 'follow': {

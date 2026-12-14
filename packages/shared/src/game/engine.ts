@@ -1,12 +1,18 @@
 import { BOARD_PRESETS, type GameSettings } from '../config';
+import type { GiftEffect } from '../gifts';
 import { DELTA, DIRECTIONS, OPPOSITE, type Direction, type Point } from '../types';
 
 export type AppleKind = 'normal' | 'golden';
 export interface Apple extends Point {
   kind: AppleKind;
 }
-export type GamePhase = 'playing' | 'gameover';
-export type BigEffect = 'speed' | 'shield' | 'apples';
+export type GamePhase = 'playing' | 'gameover' | 'ended';
+
+/** Bomba temporária: fatal como uma parede até `life` chegar a 0. */
+export interface Bomb extends Point {
+  /** ms restantes. */
+  life: number;
+}
 
 /** Efeitos visuais/sonoros que o renderizador consome (drainFx). */
 export type FxEvent =
@@ -14,7 +20,9 @@ export type FxEvent =
   | { type: 'gameover'; score: number; size: number; record: boolean; won: boolean }
   | { type: 'restart' }
   | { type: 'protected'; by: 'shield' | 'life'; x: number; y: number }
-  | { type: 'effect'; effect: BigEffect }
+  | { type: 'apples'; amount: number; user: string }
+  | { type: 'bombs'; amount: number; user: string }
+  | { type: 'live-ended'; user: string }
   | { type: 'golden-spawn' }
   | { type: 'life'; lives: number; max: boolean }
   | { type: 'grow'; amount: number }
@@ -38,13 +46,15 @@ export const GOLDEN_POINTS = 5;
 export const SPEED_EFFECT_MS = 10_000;
 export const SPEED_EFFECT_FACTOR = 1.8;
 export const SHIELD_EFFECT_MS = 30_000;
-export const APPLE_RAIN_COUNT = 6;
+export const BOMB_LIFE_MS = 15_000;
+export const BOMB_MIN_DISTANCE = 4;
+/** Limites por tabuleiro (fração das casas) para um presente/combo não lotar o jogo. */
+export const MAX_APPLE_FRACTION = 0.12;
+export const MAX_BOMB_FRACTION = 0.18;
 export const MAX_GOLDEN_ON_BOARD = 3;
-export const MAX_GROW_PER_GIFT = 5;
 export const INITIAL_LENGTH = 3;
 const CONTRIB_COMMAND = 1;
-const CONTRIB_SMALL_GIFT = 5;
-const CONTRIB_BIG_GIFT = 15;
+const MAX_GIFT_POINTS = 200;
 
 function emptyCounts(): Record<Direction, number> {
   return { up: 0, down: 0, left: 0, right: 0 };
@@ -76,6 +86,9 @@ export class SnakeEngine {
   prevSnake: Point[] = [];
   dir: Direction = 'right';
   apples: Apple[] = [];
+  bombs: Bomb[] = [];
+  /** Quem mandou a Galáxia (fase 'ended'). */
+  endedBy: string | null = null;
 
   score = 0;
   record = 0;
@@ -108,6 +121,8 @@ export class SnakeEngine {
 
   private acc = 0;
   private growPending = 0;
+  /** Passos desde a última maçã (detecta laços do piloto). */
+  private stepsSinceEat = 0;
   private likeCounter = 0;
   private voteSeq = 0;
   /** Até esse instante (relógio do motor) a direção votada pelo chat tem prioridade sobre a IA. */
@@ -116,8 +131,6 @@ export class SnakeEngine {
   private contrib = new Map<string, number>();
   private rng: () => number;
   private readyMs: number;
-  /** Posição de cada casa no ciclo hamiltoniano (null se o tabuleiro não permitir). */
-  private cycleIdx: Int32Array | null = null;
 
   constructor(opts: EngineOptions) {
     this.settings = opts.settings;
@@ -171,6 +184,10 @@ export class SnakeEngine {
   /** Avança o jogo em `dtMs` milissegundos de tempo real. */
   advance(dtMs: number): void {
     if (dtMs <= 0) return;
+    if (this.phase === 'ended') {
+      this.sessionTime += dtMs; // live encerrada: tudo parado até o painel reiniciar
+      return;
+    }
     if (this.phase === 'gameover') {
       this.gameOverLeft -= dtMs;
       this.sessionTime += dtMs;
@@ -199,18 +216,27 @@ export class SnakeEngine {
     this.alpha = this.phase === 'playing' ? Math.min(1, this.acc / this.stepMs) : 1;
   }
 
-  /** Presente: pequeno cresce a cobra, grande dispara o efeito configurado. */
-  gift(user: string, tier: 'small' | 'big', count = 1): void {
-    this.addContribution(user, tier === 'big' ? CONTRIB_BIG_GIFT : CONTRIB_SMALL_GIFT);
+  /** Presente: aplica o efeito da tabela (maçãs, bombas ou fim da live) multiplicado pela quantidade. */
+  gift(user: string, effect: GiftEffect, count = 1): void {
+    const n = Math.max(1, Math.min(9999, Math.floor(count)));
+    const total = effect.kind === 'end' ? 1 : effect.amount * n;
+    this.addContribution(user, effect.kind === 'end' ? MAX_GIFT_POINTS : Math.min(MAX_GIFT_POINTS, total));
     if (!this.settings.giftEffects || this.phase !== 'playing') return;
 
-    if (tier === 'small') {
-      const amount = Math.max(1, Math.min(MAX_GROW_PER_GIFT, Math.floor(count)));
-      this.growPending += amount;
-      this.fx.push({ type: 'grow', amount });
-      return;
+    if (effect.kind === 'apples') {
+      const added = this.spawnApples(total);
+      if (added > 0) this.fx.push({ type: 'apples', amount: added, user });
+    } else if (effect.kind === 'bombs') {
+      const added = this.spawnBombs(total);
+      if (added > 0) this.fx.push({ type: 'bombs', amount: added, user });
+    } else {
+      this.phase = 'ended';
+      this.endedBy = user;
+      this.votes.clear();
+      this.roundEndsAt = null;
+      this.alpha = 1;
+      this.fx.push({ type: 'live-ended', user });
     }
-    this.startBigEffect(this.pickBigEffect());
   }
 
   /** Novo seguidor: +1 vida extra, no máximo 3. Retorna se ganhou vida. */
@@ -274,20 +300,20 @@ export class SnakeEngine {
     const preset = BOARD_PRESETS[this.settings.board];
     this.cols = preset.cols;
     this.rows = preset.rows;
-    this.buildCycle();
-    // Linha par: o ciclo percorre as colunas 1..N para a direita nessa linha, alinhado com a cobra inicial.
-    let cy = Math.floor((this.rows - 1) / 2);
-    if (cy % 2 === 1) cy--;
+    const cy = Math.floor((this.rows - 1) / 2);
     this.snake = [];
     for (let i = 0; i < INITIAL_LENGTH; i++) this.snake.push({ x: START_X - i, y: cy });
     this.prevSnake = this.snake.map((p) => ({ ...p }));
     this.dir = 'right';
     this.apples = [];
+    this.bombs = [];
+    this.endedBy = null;
     this.score = 0;
     this.shieldLeft = 0;
     this.speedLeft = 0;
     this.roundTime = 0;
     this.growPending = 0;
+    this.stepsSinceEat = 0;
     this.votes.clear();
     this.roundEndsAt = null;
     this.pendingDir = null;
@@ -313,6 +339,10 @@ export class SnakeEngine {
     this.sessionTime += ms;
     if (this.speedLeft > 0) this.speedLeft = Math.max(0, this.speedLeft - ms);
     if (this.shieldLeft > 0) this.shieldLeft = Math.max(0, this.shieldLeft - ms);
+    if (this.bombs.length > 0) {
+      for (const b of this.bombs) b.life -= ms;
+      this.bombs = this.bombs.filter((b) => b.life > 0);
+    }
 
     if (this.roundEndsAt !== null && this.clock >= this.roundEndsAt) this.closeVoteRound();
     this.step();
@@ -369,7 +399,7 @@ export class SnakeEngine {
     if (this.settings.autopilot !== 'off') {
       const commanded = voted !== null || this.clock < this.commandUntil;
       const prefer = this.settings.autopilot === 'safe' || commanded;
-      this.dir = this.cycleIdx ? this.cycleSteer(prefer) : this.autoSteer(prefer);
+      this.dir = this.autoSteer(prefer);
     }
     if (voted && this.dir === voted) {
       for (const u of voters) this.addContribution(u, CONTRIB_COMMAND);
@@ -392,12 +422,14 @@ export class SnakeEngine {
     }
 
     this.prevSnake = this.snake.map((p) => ({ ...p }));
+    this.stepsSinceEat++;
     this.snake.unshift(target);
 
     const appleIdx = this.apples.findIndex((a) => a.x === target.x && a.y === target.y);
     if (appleIdx >= 0) {
       const apple = this.apples[appleIdx]!;
       this.apples.splice(appleIdx, 1);
+      this.stepsSinceEat = 0;
       this.score += apple.kind === 'golden' ? 5 : 1;
       this.growPending += 1;
       this.fx.push({ type: 'eat', x: apple.x, y: apple.y, golden: apple.kind === 'golden' });
@@ -413,83 +445,12 @@ export class SnakeEngine {
     if (this.snake.length >= this.cols * this.rows) this.die(true);
   }
 
-  /** Constrói um ciclo hamiltoniano. Requer linhas pares (ou colunas pares, via transposição). */
-  private buildCycle(): void {
-    const { cols, rows } = this;
-    const make = (C: number, R: number): Point[] | null => {
-      if (R % 2 !== 0 || C < 2) return null;
-      const out: Point[] = [];
-      for (let x = 0; x < C; x++) out.push({ x, y: 0 });
-      for (let y = 1; y < R; y++) {
-        if (y % 2 === 1) for (let x = C - 1; x >= 1; x--) out.push({ x, y });
-        else for (let x = 1; x < C; x++) out.push({ x, y });
-      }
-      for (let y = R - 1; y >= 1; y--) out.push({ x: 0, y });
-      return out;
-    };
-    let cells = make(cols, rows);
-    if (!cells) {
-      const t = make(rows, cols);
-      cells = t ? t.map((p) => ({ x: p.y, y: p.x })) : null;
-    }
-    if (!cells) {
-      this.cycleIdx = null;
-      return;
-    }
-    const idx = new Int32Array(cols * rows);
-    cells.forEach((p, i) => (idx[p.y * cols + p.x] = i));
-    this.cycleIdx = idx;
-  }
-
   /**
-   * Piloto com ciclo hamiltoniano + atalhos seguros: seguir o ciclo nunca mata; atalhos só são
-   * permitidos se a cabeça continuar "atrás" da cauda no ciclo (sobra espaço). Isso garante
-   * que a cobra nunca se encurrala e, jogando tempo suficiente, enche o tabuleiro (zera o jogo).
-   * O chat (direção atual, quando `preferCurrent`) vale sempre que o movimento for seguro.
-   */
-  private cycleSteer(preferCurrent: boolean): Direction {
-    const cyc = this.cycleIdx!;
-    const { cols } = this;
-    const N = cols * this.rows;
-    const at = (p: Point) => cyc[p.y * cols + p.x]!;
-    const fwd = (a: number, b: number) => (((b - a) % N) + N) % N;
-    const h = at(this.head);
-    const t = at(this.snake[this.snake.length - 1]!);
-    const available = Math.max(0, fwd(h, t) - 1);
-
-    // maçã alvo: a mais próxima à frente no ciclo (dourada conta como 3 casas mais perto)
-    let target = h;
-    let best = Infinity;
-    for (const a of this.apples) {
-      const dd = fwd(h, cyc[a.y * cols + a.x]!) - (a.kind === 'golden' ? 3 : 0);
-      if (dd < best) {
-        best = dd;
-        target = cyc[a.y * cols + a.x]!;
-      }
-    }
-
-    type Cand = { dir: Direction; toApple: number };
-    const legal: Cand[] = [];
-    for (const d of DIRECTIONS) {
-      if (d === OPPOSITE[this.dir]) continue;
-      const n = this.nextHead(d);
-      if (this.isFatal(n)) continue;
-      const ni = at(n);
-      const step = fwd(h, ni);
-      const eats = this.apples.some((a) => a.x === n.x && a.y === n.y);
-      const margin = 1 + this.growPending + (eats ? 1 : 0);
-      if (step === 1 || (step >= 1 && step <= available - margin)) legal.push({ dir: d, toApple: fwd(ni, target) });
-    }
-    if (legal.length === 0) return this.dir; // sem saída segura: o fluxo normal trata
-    if (preferCurrent && legal.some((c) => c.dir === this.dir)) return this.dir;
-    legal.sort((a, b) => a.toApple - b.toApple);
-    return legal[0]!.dir;
-  }
-
-  /**
-   * Escolhe a direção segura. Descarta jogadas fatais e, entre as restantes, prefere as que mantêm
-   * um caminho até a própria cauda (evita se encurralar). `preferCurrent` mantém a direção atual
-   * quando ela é segura; senão vai pela rota mais curta até uma maçã.
+   * Piloto automático. Prioridade:
+   * 1. comando do chat (quando `preferCurrent`), se a jogada não for fatal e não encurralar a cobra;
+   * 2. caminho MAIS CURTO até a maçã (BFS considerando o corpo que vai saindo do lugar e as bombas),
+   *    desde que, simulando a cobra percorrendo esse caminho, a cabeça ainda alcance a própria cauda;
+   * 3. senão, jogada segura que mais se afasta da cauda (ganha tempo até abrir um caminho).
    */
   private autoSteer(preferCurrent: boolean): Direction {
     const opts = DIRECTIONS.filter((d) => d !== OPPOSITE[this.dir]);
@@ -504,12 +465,125 @@ export class SnakeEngine {
       const cur = pool.find((e) => e.dir === this.dir);
       if (cur) return cur.dir;
     }
-    pool.sort((a, b) => a.appleDist - b.appleDist || b.area - a.area);
+
+    // Segue a maçã pelo caminho mais curto (douradas valem uns passos a mais de caminho).
+    {
+      const { dist, parent } = this.bfsFromHead();
+      const { cols } = this;
+      const targets = this.apples
+        .map((a) => ({ a, d: dist[a.y * cols + a.x]! }))
+        .filter((t) => t.d > 0)
+        .sort((x, y) => x.d - (x.a.kind === 'golden' ? 3 : 0) - (y.d - (y.a.kind === 'golden' ? 3 : 0)))
+        .slice(0, 4);
+      for (const t of targets) {
+        const path: Point[] = [];
+        let cur = t.a.y * cols + t.a.x;
+        const headIdx = this.head.y * cols + this.head.x;
+        while (cur !== headIdx && cur >= 0) {
+          path.push({ x: cur % cols, y: Math.floor(cur / cols) });
+          cur = parent[cur]!;
+        }
+        path.reverse();
+        const first = path[0];
+        if (!first) continue;
+        const dir = DIRECTIONS.find((d) => {
+          const n = this.nextHead(d);
+          return n.x === first.x && n.y === first.y;
+        });
+        if (!dir || dir === OPPOSITE[this.dir] || this.isFatal(this.nextHead(dir))) continue;
+        if (this.safeAfterPath(path)) return dir;
+      }
+    }
+
+    // Sem caminho seguro até uma maçã: se afasta da cauda para ganhar tempo (ou usa a maior área).
+    pool.sort((a, b) => b.tailDist - a.tailDist || b.area - a.area);
+    // Preso num laço sem comer há muito tempo: sorteia entre as jogadas seguras para sair da rotina.
+    if (this.stepsSinceEat > this.cols * this.rows * 2 && pool.length > 1) {
+      return pool[Math.floor(this.rng() * pool.length)]!.dir;
+    }
     return pool[0]!.dir;
   }
 
-  /** Simula um passo na direção `dir` e mede área livre alcançável, acesso à cauda e distância até maçãs. */
-  private evaluate(dir: Direction): { dir: Direction; area: number; tailReachable: boolean; appleDist: number } {
+  /** Tempo (em passos) até cada casa do corpo/bombas ficar livre. */
+  private freeTimes(): Int32Array {
+    const { cols, rows } = this;
+    const t = new Int32Array(cols * rows);
+    const L = this.snake.length;
+    for (let i = 0; i < L; i++) {
+      const sg = this.snake[i]!;
+      t[sg.y * cols + sg.x] = L - i + this.growPending;
+    }
+    for (const b of this.bombs) t[b.y * cols + b.x] = 1_000_000;
+    return t;
+  }
+
+  /** BFS a partir da cabeça considerando que o corpo vai saindo do lugar. */
+  private bfsFromHead(): { dist: Int32Array; parent: Int32Array } {
+    const { cols, rows } = this;
+    const free = this.freeTimes();
+    const dist = new Int32Array(cols * rows).fill(-1);
+    const parent = new Int32Array(cols * rows).fill(-1);
+    const start = this.head.y * cols + this.head.x;
+    dist[start] = 0;
+    const queue = [start];
+    for (let qi = 0; qi < queue.length; qi++) {
+      const cur = queue[qi]!;
+      const cx = cur % cols;
+      const cy = (cur - cx) / cols;
+      const k = dist[cur]! + 1;
+      for (const d of DIRECTIONS) {
+        const nx = cx + DELTA[d].x;
+        const ny = cy + DELTA[d].y;
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+        const ni = ny * cols + nx;
+        if (dist[ni] !== -1 || free[ni]! > k) continue;
+        dist[ni] = k;
+        parent[ni] = cur;
+        queue.push(ni);
+      }
+    }
+    return { dist, parent };
+  }
+
+  /**
+   * A cobra percorrendo `path` (comendo a maçã no fim) ainda consegue alcançar a própria cauda?
+   * Se sim, não se encurrala. Conservador: conta todo o crescimento pendente como já ocorrido.
+   */
+  private safeAfterPath(path: Point[]): boolean {
+    const { cols, rows } = this;
+    const newLen = this.snake.length + this.growPending + 1;
+    if (newLen >= cols * rows) return true; // essa maçã zera o jogo
+    const segs = [...path].reverse().concat(this.snake).slice(0, newLen);
+    const blocked = new Uint8Array(cols * rows);
+    for (const sg of segs) blocked[sg.y * cols + sg.x] = 1;
+    for (const b of this.bombs) blocked[b.y * cols + b.x] = 1;
+    const tail = segs[segs.length - 1]!;
+    const tailIdx = tail.y * cols + tail.x;
+    const head = segs[0]!;
+    const seen = new Uint8Array(cols * rows);
+    const start = head.y * cols + head.x;
+    seen[start] = 1;
+    const queue = [start];
+    for (let qi = 0; qi < queue.length; qi++) {
+      const cur = queue[qi]!;
+      if (cur === tailIdx) return true;
+      const cx = cur % cols;
+      const cy = (cur - cx) / cols;
+      for (const d of DIRECTIONS) {
+        const nx = cx + DELTA[d].x;
+        const ny = cy + DELTA[d].y;
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+        const ni = ny * cols + nx;
+        if (seen[ni] || (blocked[ni] && ni !== tailIdx)) continue;
+        seen[ni] = 1;
+        queue.push(ni);
+      }
+    }
+    return false;
+  }
+
+  /** Simula um passo na direção `dir` e mede área livre alcançável e acesso (e distância) até a cauda. */
+  private evaluate(dir: Direction): { dir: Direction; area: number; tailReachable: boolean; tailDist: number } {
     const { cols, rows } = this;
     const idx = (p: Point) => p.y * cols + p.x;
     const target = this.nextHead(dir);
@@ -518,6 +592,7 @@ export class SnakeEngine {
     const keep = grows ? this.snake.length : this.snake.length - 1;
     const blocked = new Uint8Array(cols * rows);
     for (let i = 0; i < keep; i++) blocked[idx(this.snake[i]!)] = 1;
+    for (const b of this.bombs) blocked[b.y * cols + b.x] = 1;
     blocked[idx(target)] = 1;
     const tail = keep > 0 ? this.snake[keep - 1]! : target;
     const tailIdx = idx(tail);
@@ -542,15 +617,7 @@ export class SnakeEngine {
         queue.push(ni);
       }
     }
-
-    let appleDist = eats ? 0 : 1e6;
-    for (const a of this.apples) {
-      const dd = dist[a.y * cols + a.x]!;
-      if (dd < 0) continue;
-      const score = a.kind === 'golden' ? dd - 2 : dd; // maçã dourada vale a pena um pouco mais
-      if (score < appleDist) appleDist = score;
-    }
-    return { dir, area, tailReachable: dist[tailIdx]! >= 0, appleDist };
+    return { dir, area, tailReachable: dist[tailIdx]! >= 0, tailDist: dist[tailIdx]! };
   }
 
   private nextHead(dir: Direction): Point {
@@ -560,6 +627,7 @@ export class SnakeEngine {
 
   private isFatal(p: Point): boolean {
     if (p.x < 0 || p.y < 0 || p.x >= this.cols || p.y >= this.rows) return true;
+    if (this.bombs.some((b) => b.x === p.x && b.y === p.y)) return true;
     // Se a cobra não vai crescer neste passo, a cauda libera a célula.
     const ignoreTail = this.growPending === 0 && !this.apples.some((a) => a.x === p.x && a.y === p.y);
     const limit = ignoreTail ? this.snake.length - 1 : this.snake.length;
@@ -593,18 +661,43 @@ export class SnakeEngine {
     this.fx.push({ type: 'gameover', score: this.score, size: this.size, record: this.lastWasRecord, won });
   }
 
-  private pickBigEffect(): BigEffect {
-    const e = this.settings.bigGiftEffect;
-    if (e !== 'random') return e;
-    const all: BigEffect[] = ['speed', 'shield', 'apples'];
-    return all[Math.floor(this.rng() * all.length)]!;
+  private freeCells(minDistFromHead = 0): Point[] {
+    const occ = new Set<number>();
+    for (const sg of this.snake) occ.add(sg.y * this.cols + sg.x);
+    for (const a of this.apples) occ.add(a.y * this.cols + a.x);
+    for (const b of this.bombs) occ.add(b.y * this.cols + b.x);
+    const h = this.snake[0];
+    const free: Point[] = [];
+    for (let y = 0; y < this.rows; y++) {
+      for (let x = 0; x < this.cols; x++) {
+        if (occ.has(y * this.cols + x)) continue;
+        if (h && Math.abs(h.x - x) + Math.abs(h.y - y) < minDistFromHead) continue;
+        free.push({ x, y });
+      }
+    }
+    return free;
   }
 
-  private startBigEffect(effect: BigEffect): void {
-    if (effect === 'speed') this.speedLeft = SPEED_EFFECT_MS;
-    else if (effect === 'shield') this.shieldLeft = SHIELD_EFFECT_MS;
-    else for (let i = 0; i < APPLE_RAIN_COUNT; i++) this.spawnApple('normal');
-    this.fx.push({ type: 'effect', effect });
+  /** Espalha maçãs extras (respeitando o limite do tabuleiro). Retorna quantas apareceram. */
+  private spawnApples(n: number): number {
+    const cap = Math.max(3, Math.floor(this.cols * this.rows * MAX_APPLE_FRACTION));
+    let added = 0;
+    while (added < n && this.apples.length < cap && this.spawnApple('normal')) added++;
+    return added;
+  }
+
+  /** Planta bombas temporárias longe da cabeça. Retorna quantas apareceram. */
+  private spawnBombs(n: number): number {
+    const cap = Math.max(3, Math.floor(this.cols * this.rows * MAX_BOMB_FRACTION));
+    const free = this.freeCells(BOMB_MIN_DISTANCE);
+    let added = 0;
+    while (added < n && this.bombs.length < cap && free.length > 0) {
+      const i = Math.floor(this.rng() * free.length);
+      const cell = free.splice(i, 1)[0]!;
+      this.bombs.push({ x: cell.x, y: cell.y, life: BOMB_LIFE_MS });
+      added++;
+    }
+    return added;
   }
 
   private spawnApple(kind: AppleKind): boolean {
@@ -616,6 +709,7 @@ export class SnakeEngine {
       for (let x = 0; x < this.cols; x++) {
         if (this.snake.some((s) => s.x === x && s.y === y)) continue;
         if (this.apples.some((a) => a.x === x && a.y === y)) continue;
+        if (this.bombs.some((b) => b.x === x && b.y === y)) continue;
         free.push({ x, y });
       }
     }

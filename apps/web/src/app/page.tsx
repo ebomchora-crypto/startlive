@@ -4,10 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BOARD_PRESETS,
   DEFAULT_SETTINGS,
+  GIFTS,
   SETTINGS_LIMITS,
+  describeEffect,
   sanitizeSettings,
   type Autopilot,
-  type BigGiftEffect,
   type BoardSize,
   type GameSettings,
   type LiveEvent,
@@ -39,7 +40,7 @@ function describeEvent(e: LiveEvent): string {
     case 'comment':
       return e.command ? `💬 ${e.user}: ${e.text}  → voto ${e.command}` : `💬 ${e.user}: ${e.text}  (não é comando, ignorado no jogo)`;
     case 'gift':
-      return `🎁 ${e.user} mandou ${e.giftName} x${e.count} (${e.coins} moedas, ${e.tier === 'big' ? 'GRANDE' : 'pequeno'})`;
+      return `🎁 ${e.user} mandou ${e.giftName} x${e.count} → ${describeEffect(e.effect, e.count)}${e.giftId ? '' : ' (presente fora da tabela)'}`;
     case 'follow':
       return `➕ ${e.user} seguiu`;
     case 'like':
@@ -286,26 +287,33 @@ export default function PanelPage() {
             </div>
 
             <label className="toggle"><span>🔊 Sons</span><input type="checkbox" checked={settings.sound} onChange={(e) => updateSettings({ sound: e.target.checked })} /></label>
-            <label className="toggle"><span>🎁 Efeitos de presente no jogo<br /><span className="hint">Desligado: presentes só geram alerta e ranking.</span></span><input type="checkbox" checked={settings.giftEffects} onChange={(e) => updateSettings({ giftEffects: e.target.checked })} /></label>
+            <label className="toggle"><span>🎁 Efeitos de presente no jogo<br /><span className="hint">Desligado: presentes só geram alerta e ranking (tabela de presentes abaixo).</span></span><input type="checkbox" checked={settings.giftEffects} onChange={(e) => updateSettings({ giftEffects: e.target.checked })} /></label>
 
-            <div className="field" style={{ marginTop: 14 }}>
-              <label htmlFor="bigfx">Efeito do presente grande</label>
-              <select id="bigfx" value={settings.bigGiftEffect} onChange={(e) => updateSettings({ bigGiftEffect: e.target.value as BigGiftEffect })} disabled={!settings.giftEffects}>
-                <option value="random">Aleatório</option>
-                <option value="speed">⚡ Turbo por 10 segundos</option>
-                <option value="shield">🛡️ Escudo (salva de uma batida)</option>
-                <option value="apples">🍎 Chuva de maçãs</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="bigmin">Presente é “grande” a partir de (moedas)</label>
-              <input id="bigmin" type="number" min={SETTINGS_LIMITS.bigGiftMinCoins.min} max={SETTINGS_LIMITS.bigGiftMinCoins.max} value={settings.bigGiftMinCoins} onChange={(e) => updateSettings({ bigGiftMinCoins: Number(e.target.value) })} />
-              <p className="hint">Rosa vale 1 moeda. Vale o total (moedas × quantidade).</p>
-            </div>
           </section>
         </div>
 
         <div className="col">
+          {/* ---------------- Tabela de presentes ---------------- */}
+          <section className="card">
+            <h2>Presentes → efeitos</h2>
+            <p className="hint" style={{ marginBottom: 10 }}>
+              Vale por unidade: combo de 3 rosas = +3 maçãs. Presente fora da tabela dá +1 maçã. Bombas somem sozinhas em 15 s e matam como a parede.
+            </p>
+            <div className="gifttable">
+              {GIFTS.map((g) => (
+                <div className="giftrow" key={g.id}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={g.image} alt={g.label} width={48} height={48} />
+                  <div className="gname"><b>{g.label}</b><span>{g.coins.toLocaleString('pt-BR')} moeda{g.coins === 1 ? '' : 's'}</span></div>
+                  <div className={`geffect ${g.effect.kind}`}>{g.effect.kind === 'apples' ? '🍎' : g.effect.kind === 'bombs' ? '💣' : '🌌'} {describeEffect(g.effect)}</div>
+                </div>
+              ))}
+            </div>
+            <p className="hint" style={{ marginTop: 8 }}>
+              Imagens: arte oficial dos presentes do TikTok (via tik.tools). “Rosa mais cara” = o presente “Rosa” de 10 moedas; a Galáxia só para o jogo e mostra “live encerrada” (não encerra a live do TikTok de verdade). Para trocar os efeitos, edite <code>packages/shared/src/gifts.ts</code>.
+            </p>
+          </section>
+
           {/* ---------------- Preview ---------------- */}
           <section className="card">
             <h2>Pré-visualização</h2>
@@ -327,14 +335,28 @@ export default function PanelPage() {
               <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'comment', user: fakeUser(), text: 'direita' })}>➡️ dir.</button>
             </div>
             <div className="simgrid two" style={{ marginTop: 8 }}>
-              <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'gift', user: fakeUser(), giftName: 'Rose', coins: 1, count: 1 })}>🌹 Presente rosa</button>
-              <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'gift', user: fakeUser(), giftName: 'Leão', coins: 29999, count: 1 })}>🦁 Presente grande</button>
               <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'follow', user: `${fakeUser()}_${Math.floor(Math.random() * 900 + 100)}` })}>➕ Novo seguidor</button>
               <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'like', user: fakeUser(), count: 100 })}>❤️ Rajada de likes (100)</button>
               <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'comment', user: fakeUser(), text: fakeChat() })}>💬 Comentário aleatório</button>
               <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'share', user: fakeUser() })}>🔁 Compartilhamento</button>
             </div>
+            <div className="giftgrid" style={{ marginTop: 8 }}>
+              {GIFTS.map((g) => (
+                <button
+                  key={g.id}
+                  className="sim gift"
+                  disabled={!linkReady}
+                  title={`${g.label}: ${describeEffect(g.effect)}`}
+                  onClick={() => sim({ type: 'gift', user: fakeUser(), giftName: g.id === 'rosa' ? 'Rosa' : g.names[0]!, coins: g.coins, count: 1 })}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={g.image} alt="" width={36} height={36} />
+                  <span>{g.label}</span>
+                </button>
+              ))}
+            </div>
             <div className="row" style={{ marginTop: 8 }}>
+              <button className="sim" disabled={!linkReady} onClick={() => clientRef.current?.send({ type: 'reset' })}>🔄 Reiniciar jogo (depois da Galáxia)</button>
               <button
                 className="sim"
                 disabled={!linkReady}

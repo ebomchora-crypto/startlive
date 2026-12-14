@@ -14,7 +14,7 @@ function seeded(seed = 1) {
 /** Passos que a cabeça (x=3) dá até a última coluna (x=11) do tabuleiro pequeno (12 colunas). */
 const TO_WALL = 8;
 
-function make(over: Partial<GameSettings> = {}) {
+function make(over: Partial<GameSettings> = {}, seed = 1) {
   const settings: GameSettings = {
     ...DEFAULT_SETTINGS,
     board: 'small', // 11 x 13
@@ -23,7 +23,7 @@ function make(over: Partial<GameSettings> = {}) {
     autopilot: 'off',
     ...over,
   };
-  const e = new SnakeEngine({ settings, rng: seeded(), readyMs: 0 });
+  const e = new SnakeEngine({ settings, rng: seeded(seed), readyMs: 0 });
   e.apples = []; // controla as maçãs manualmente
   return e;
 }
@@ -207,46 +207,77 @@ describe('game over e reinício automático', () => {
 });
 
 describe('presentes, seguidores e likes', () => {
-  it('presente pequeno cresce 1 bloco', () => {
+  it('maçãs: cada unidade do presente cria maçãs extras', () => {
     const e = make();
-    e.gift('ana', 'small');
-    e.advance(100);
-    expect(e.size).toBe(4);
+    const before = e.apples.length;
+    e.gift('ana', { kind: 'apples', amount: 1 }, 1);
+    expect(e.apples.length).toBe(before + 1);
+    e.gift('bia', { kind: 'apples', amount: 10 }, 1);
+    expect(e.apples.length).toBeGreaterThan(before + 5);
   });
 
-  it('presente pequeno não cresce com efeitos desligados, mas pontua no ranking', () => {
-    const e = make({ giftEffects: false });
-    e.gift('ana', 'small');
-    e.advance(100);
-    expect(e.size).toBe(3);
-    expect(e.leaderboard()[0]).toEqual({ user: 'ana', points: 5 });
+  it('maçãs: combos respeitam o limite do tabuleiro', () => {
+    const e = make();
+    e.gift('ana', { kind: 'apples', amount: 20 }, 50);
+    expect(e.apples.length).toBeLessThanOrEqual(Math.floor(e.cols * e.rows * 0.12));
   });
 
-  it('presente grande: turbo acelera por 10s', () => {
-    const e = make({ bigGiftEffect: 'speed' });
-    const normal = e.stepMs;
-    e.gift('ana', 'big');
-    expect(e.stepMs).toBeLessThan(normal);
-    e.speedLeft = 50;
-    e.advance(100);
-    expect(e.stepMs).toBe(normal);
-  });
-
-  it('presente grande: escudo salva de uma batida e vira a cobra', () => {
-    const e = make({ bigGiftEffect: 'shield' });
-    e.gift('ana', 'big');
-    e.advance((TO_WALL + 1) * 100); // chega na parede com escudo
+  it('bombas: aparecem longe da cabeça e somem sozinhas', () => {
+    const e = make({ autopilot: 'full' });
+    e.gift('ana', { kind: 'bombs', amount: 5 }, 1);
+    expect(e.bombs).toHaveLength(5);
+    for (const b of e.bombs) expect(Math.abs(b.x - e.head.x) + Math.abs(b.y - e.head.y)).toBeGreaterThanOrEqual(4);
+    for (let i = 0; i < 160; i++) e.advance(100);
     expect(e.phase).toBe('playing');
-    expect(e.shieldLeft).toBe(0);
-    expect(['up', 'down']).toContain(e.dir);
-    e.advance(2000);
-    expect(e.phase).toBe('gameover'); // sem escudo, morre depois
+    expect(e.bombs).toHaveLength(0);
   });
 
-  it('presente grande: chuva de maçãs', () => {
-    const e = make({ bigGiftEffect: 'apples' });
-    e.gift('ana', 'big');
-    expect(e.apples.length).toBe(6);
+  it('bombas: bater numa bomba mata (como parede)', () => {
+    const e = make();
+    e.bombs.push({ x: e.head.x + 2, y: e.head.y, life: 10_000 });
+    e.advance(300);
+    expect(e.phase).toBe('gameover');
+  });
+
+  it('bombas: o piloto desvia delas', () => {
+    const e = make({ autopilot: 'full' });
+    e.apples = [];
+    e.bombs.push({ x: e.head.x + 2, y: e.head.y, life: 10_000 });
+    e.advance(1500);
+    expect(e.phase).toBe('playing');
+  });
+
+  it('bombas: vida salva de uma bomba', () => {
+    const e = make();
+    e.follow('x');
+    e.bombs.push({ x: e.head.x + 2, y: e.head.y, life: 10_000 });
+    e.advance(300);
+    expect(e.phase).toBe('playing');
+    expect(e.lives).toBe(0);
+  });
+
+  it('Galáxia encerra a live: tudo para até reiniciar', () => {
+    const e = make();
+    e.gift('ana', { kind: 'end' }, 1);
+    expect(e.phase).toBe('ended');
+    expect(e.endedBy).toBe('ana');
+    const head = { ...e.head };
+    e.advance(5000);
+    expect(e.head).toEqual(head);
+    expect(e.phase).toBe('ended');
+    e.restart();
+    expect(e.phase).toBe('playing');
+    expect(e.endedBy).toBeNull();
+  });
+
+  it('com efeitos desligados o presente só pontua no ranking', () => {
+    const e = make({ giftEffects: false });
+    const before = e.apples.length;
+    e.gift('ana', { kind: 'apples', amount: 10 }, 1);
+    e.gift('bia', { kind: 'end' }, 1);
+    expect(e.apples.length).toBe(before);
+    expect(e.phase).toBe('playing');
+    expect(e.leaderboard()[0]!.user).toBe('bia');
   });
 
   it('seguidor dá vida extra (máx. 3) e a vida salva de uma batida', () => {
@@ -270,8 +301,8 @@ describe('presentes, seguidores e likes', () => {
 
   it('ranking soma comandos vencedores e presentes e limita ao top 5', () => {
     const e = make();
-    for (let i = 0; i < 7; i++) e.gift(`u${i}`, 'small');
-    e.gift('rei', 'big');
+    for (let i = 0; i < 7; i++) e.gift(`u${i}`, { kind: 'apples', amount: 1 });
+    e.gift('rei', { kind: 'apples', amount: 20 });
     const board = e.leaderboard();
     expect(board).toHaveLength(5);
     expect(board[0]!.user).toBe('rei');
@@ -325,13 +356,26 @@ describe('piloto automático', () => {
     expect(e.phase).toBe('playing');
   });
 
-  it('modo full: joga sozinho até ZERAR o jogo (tabuleiro cheio), sem nunca morrer', () => {
-    const e = make({ autopilot: 'full', speed: 14 });
-    e.placeApple(8, 2);
-    let steps = 0;
-    while (e.phase === 'playing' && steps++ < 200_000) e.advance(1000 / 14 + 0.01);
-    expect(e.won).toBe(true);
-    expect(e.snake.length).toBe(e.cols * e.rows);
+  it('modo full: joga sozinho por 10 minutos sem morrer e enche a maior parte do tabuleiro', () => {
+    for (const seed of [1, 2, 3]) {
+      const e = make({ autopilot: 'full', speed: 14 }, seed);
+      e.placeApple(8, 2);
+      let t = 0;
+      while (e.phase === 'playing' && t < 600_000) {
+        e.advance(100);
+        t += 100;
+      }
+      expect(e.phase === 'gameover' && !e.won).toBe(false); // nunca morreu
+      expect(e.snake.length).toBeGreaterThan(100);
+    }
+  });
+
+  it('modo full: segue a maçã pelo caminho mais curto (sem dar a volta pela borda)', () => {
+    const e = make({ autopilot: 'full' });
+    e.apples = [];
+    e.placeApple(e.head.x + 4, e.head.y - 3);
+    e.advance(100 * 7 + 5);
+    expect(e.score).toBe(1); // 4 + 3 = 7 passos exatos
   });
 
   it('votos do chat têm prioridade quando a jogada é segura', () => {

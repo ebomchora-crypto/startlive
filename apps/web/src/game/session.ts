@@ -2,7 +2,9 @@ import {
   DEFAULT_SETTINGS,
   DIRECTION_ARROW,
   DIRECTION_LABEL,
+  GIFTS,
   MAX_LIVES,
+  describeEffect,
   SnakeEngine,
   type Direction,
   type FxEvent,
@@ -20,12 +22,14 @@ export interface FeedItem {
   at: number;
 }
 
-export type AlertKind = 'gift' | 'big' | 'follow' | 'golden' | 'effect' | 'save';
+export type AlertKind = 'gift' | 'big' | 'follow' | 'golden' | 'effect' | 'save' | 'bomb' | 'end';
 
 export interface AlertItem {
   id: number;
   kind: AlertKind;
   emoji: string;
+  /** Arte do presente (caminho em /public) — se carregada, substitui o emoji. */
+  image?: string;
   title: string;
   subtitle: string;
   duration: number;
@@ -87,30 +91,24 @@ export class GameSession {
         return;
       }
       case 'gift': {
-        e.gift(ev.user, ev.tier, ev.count);
+        e.gift(ev.user, ev.effect, ev.count);
         const qty = ev.count > 1 ? ` x${ev.count}` : '';
-        if (ev.tier === 'big') {
-          this.pushAlert({
-            kind: 'big',
-            emoji: '🎁',
-            title: `${ev.user} mandou ${ev.giftName}${qty}!`,
-            subtitle: 'Presente GRANDE — efeito especial!',
-            duration: 3200,
-          });
-          this.sfx?.play('bigGift');
-          this.shake = Math.max(this.shake, 14);
-        } else {
-          this.pushAlert({
-            kind: 'gift',
-            emoji: '🌹',
-            title: `${ev.user} mandou ${ev.giftName}${qty}`,
-            subtitle: e.settings.giftEffects ? '+1 bloco na cobra!' : 'Obrigado pelo presente!',
-            duration: 2600,
-          });
-          this.sfx?.play('gift');
-        }
-        this.pushFeed(ev.tier === 'big' ? '🔥' : '🎁', ev.user, `enviou ${ev.giftName}${qty}`, '#ffd166');
-        this.burst(this.canvasCenterX(), 330, ev.tier === 'big' ? 60 : 24, ['#ff4fd8', '#ffd166', '#4fe3ff']);
+        const image = GIFTS.find((g) => g.id === ev.giftId)?.image;
+        const what = e.settings.giftEffects ? describeEffect(ev.effect, ev.count) : 'Obrigado pelo presente!';
+        const kind: AlertKind = ev.effect.kind === 'end' ? 'end' : ev.effect.kind === 'bombs' ? 'bomb' : 'gift';
+        const big = ev.effect.kind === 'end' || ev.effect.amount * ev.count >= 10;
+        this.pushAlert({
+          kind,
+          emoji: ev.effect.kind === 'bombs' ? '💣' : ev.effect.kind === 'end' ? '🌌' : '🍎',
+          image,
+          title: `${ev.user} mandou ${ev.giftName}${qty}!`,
+          subtitle: ev.effect.kind === 'end' && e.settings.giftEffects ? 'A LIVE ENCERRA!' : what.charAt(0).toUpperCase() + what.slice(1) + '!',
+          duration: big ? 3200 : 2600,
+        });
+        this.sfx?.play(big ? 'bigGift' : ev.effect.kind === 'bombs' ? 'protected' : 'gift');
+        if (big) this.shake = Math.max(this.shake, 14);
+        this.pushFeed(ev.effect.kind === 'bombs' ? '💣' : ev.effect.kind === 'end' ? '🌌' : '🍎', ev.user, `enviou ${ev.giftName}${qty} (${what})`, '#ffd166');
+        this.burst(this.canvasCenterX(), 330, big ? 60 : 24, ['#ff4fd8', '#ffd166', '#4fe3ff']);
         return;
       }
       case 'follow': {
@@ -136,6 +134,13 @@ export class GameSession {
         this.pushFeed('🔁', ev.user, 'compartilhou a live', '#c9b6ff');
         return;
     }
+  }
+
+  /** Comando do painel: recomeça o jogo (ex.: depois da Galáxia). */
+  reset(): void {
+    this.engine.restart();
+    this.alerts = [];
+    this.currentAlert = null;
   }
 
   /** Avança o jogo e a interface. `dtMs` em milissegundos. */
@@ -184,15 +189,11 @@ export class GameSession {
         this.sfx?.play('protected');
         return;
       }
-      case 'effect': {
-        const info = {
-          speed: { emoji: '⚡', title: 'TURBO por 10 segundos!', subtitle: 'A cobra ficou mais rápida' },
-          shield: { emoji: '🛡️', title: 'ESCUDO ativado!', subtitle: 'Salva de uma batida' },
-          apples: { emoji: '🍎', title: 'CHUVA DE MAÇÃS!', subtitle: 'Muitas maçãs no tabuleiro' },
-        }[fx.effect];
-        this.pushAlert({ kind: 'effect', ...info, duration: 2600 });
+      case 'live-ended':
+        this.sfx?.play('gameover');
+        this.shake = 30;
+        for (let i = 0; i < 6; i++) this.burst(120 + i * 170, 700, 40, ['#7c4dff', '#4fe3ff', '#ff4fd8', '#ffffff']);
         return;
-      }
       case 'golden-spawn':
         this.pushAlert({
           kind: 'golden',

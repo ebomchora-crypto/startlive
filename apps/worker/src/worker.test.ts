@@ -26,10 +26,17 @@ describe('pipeline', () => {
     expect(results.filter(Boolean).length).toBe(2);
   });
 
-  it('classifica presente pequeno e grande pelo valor em moedas', () => {
+  it('classifica presentes pela tabela de efeitos', () => {
     const p = make();
-    expect(p.process({ type: 'gift', user: 'a', giftName: 'Rose', coins: 1, count: 1 })).toMatchObject({ tier: 'small' });
-    expect(p.process({ type: 'gift', user: 'a', giftName: 'Lion', coins: 29999, count: 1 })).toMatchObject({ tier: 'big' });
+    const g = (giftName: string, coins: number) => p.process({ type: 'gift', user: 'a', giftName, coins, count: 1 });
+    expect(g('Rose', 1)).toMatchObject({ giftId: 'rose', effect: { kind: 'apples', amount: 1 } });
+    expect(g('Rosa', 10)).toMatchObject({ giftId: 'rosa', effect: { kind: 'apples', amount: 10 } });
+    expect(g('Fireworks', 1088)).toMatchObject({ effect: { kind: 'apples', amount: 20 } });
+    expect(g('Perfume', 20)).toMatchObject({ effect: { kind: 'bombs', amount: 5 } });
+    expect(g('Doughnut', 30)).toMatchObject({ effect: { kind: 'bombs', amount: 10 } });
+    expect(g('Hat and Mustache', 99)).toMatchObject({ effect: { kind: 'bombs', amount: 30 } });
+    expect(g('Galaxy', 1000)).toMatchObject({ effect: { kind: 'end' } });
+    expect(g('Lion', 29999)).toMatchObject({ giftId: null, effect: { kind: 'apples', amount: 1 } });
   });
 
   it('só conta o primeiro follow de cada usuário', () => {
@@ -120,9 +127,25 @@ describe('servidor WebSocket', () => {
     const overlayEvents = overlay.msgs.filter((m) => m.type === 'event').map((m: any) => m.event);
     expect(overlayEvents).toHaveLength(2);
     expect(overlayEvents[0]).toMatchObject({ type: 'comment', command: 'up' });
-    expect(overlayEvents[1]).toMatchObject({ type: 'gift', tier: 'small' });
+    expect(overlayEvents[1]).toMatchObject({ type: 'gift', giftId: 'rose' });
     const adminEvents = admin.msgs.filter((m) => m.type === 'event');
     expect(adminEvents).toHaveLength(3);
+    admin.ws.close();
+    overlay.ws.close();
+  });
+
+  it('admin manda reiniciar: a overlay recebe o controle reset', async () => {
+    const src = fakeSource();
+    server = await startServer({ port: 0, adminToken: ADMIN, initialSettings: DEFAULT_SETTINGS, createSource: src.create });
+    const admin = await open(server.port, 'admin', ADMIN);
+    const overlay = await open(server.port, 'overlay', deriveOverlayToken(ADMIN));
+    admin.ws.send(JSON.stringify({ type: 'reset' } satisfies ClientMessage));
+    await wait();
+    expect(overlay.msgs.some((m: any) => m.type === 'control' && m.action === 'reset')).toBe(true);
+    // overlay não pode mandar reset
+    overlay.ws.send(JSON.stringify({ type: 'reset' }));
+    await wait();
+    expect(admin.msgs.filter((m: any) => m.type === 'control')).toHaveLength(1);
     admin.ws.close();
     overlay.ws.close();
   });

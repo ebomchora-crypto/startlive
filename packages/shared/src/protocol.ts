@@ -1,4 +1,5 @@
 import type { GameSettings } from './config';
+import type { GiftEffect } from './gifts';
 import type { Direction } from './types';
 
 export type ConnectionState = 'disconnected' | 'connecting' | 'live' | 'error';
@@ -19,12 +20,10 @@ export type RawLiveEvent =
   | { type: 'like'; user: string; count: number }
   | { type: 'share'; user: string };
 
-export type GiftTier = 'small' | 'big';
-
 /** Evento já filtrado/classificado pelo worker. */
 export type LiveEvent =
   | { type: 'comment'; user: string; text: string; command: Direction | null }
-  | { type: 'gift'; user: string; giftName: string; coins: number; count: number; tier: GiftTier }
+  | { type: 'gift'; user: string; giftName: string; coins: number; count: number; giftId: string | null; effect: GiftEffect }
   | { type: 'follow'; user: string }
   | { type: 'like'; user: string; count: number }
   | { type: 'share'; user: string };
@@ -42,12 +41,15 @@ export type ServerMessage =
     }
   | { type: 'status'; status: StatusInfo }
   | { type: 'settings'; settings: GameSettings }
-  | { type: 'event'; id: number; ts: number; event: LiveEvent };
+  | { type: 'event'; id: number; ts: number; event: LiveEvent }
+  /** Comando do painel para a overlay (ex.: reiniciar o jogo depois da Galáxia). */
+  | { type: 'control'; action: 'reset' };
 
 export type ClientMessage =
   | { type: 'connect'; username: string }
   | { type: 'disconnect' }
   | { type: 'settings'; settings: GameSettings }
-  | { type: 'simulate'; event: RawLiveEvent };
+  | { type: 'simulate'; event: RawLiveEvent }
+  | { type: 'reset' };
 
 export const DEFAULT_WORKER_PORT = 8787;
