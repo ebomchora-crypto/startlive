@@ -143,7 +143,10 @@ export default function PanelPage() {
         } else if (msg.type === 'settings') {
           setSettings(msg.settings);
         } else if (msg.type === 'event') {
-          addLog(describeEvent(msg.event), msg.event.type === 'comment' && !msg.event.command);
+          // Votos (comandos de direção) não entram no log.
+          if (!(msg.event.type === 'comment' && msg.event.command)) {
+            addLog(describeEvent(msg.event), msg.event.type === 'comment');
+          }
         }
       },
     });
