@@ -1,0 +1,17 @@
+# Blueprint do Render: publica o worker (WebSocket + TikTok).
+services:
+  - type: web
+    name: startlive-worker
+    runtime: node
+    plan: free
+    branch: claude/sharp-dijkstra-b7g2fc
+    buildCommand: npm ci && npm run build:worker
+    startCommand: npm run start:worker
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: ALLOWED_ORIGINS
+        value: https://startlive.vercel.app
+      - key: ADMIN_TOKEN
+        sync: false # o Render pede o valor na hora de criar
