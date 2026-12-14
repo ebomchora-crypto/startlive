@@ -164,6 +164,15 @@ export default function PanelPage() {
 
   const updateTheme = (patch: Partial<Theme>) => updateSettings({ theme: { ...settings.theme, ...patch } });
 
+  // Altura da pré-visualização acompanha a altura da janela (proporção 9:16 fixa).
+  const [previewH, setPreviewH] = useState(760);
+  useEffect(() => {
+    const fit = () => setPreviewH(Math.max(420, Math.min(840, window.innerHeight - 120)));
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+
   const sim = (event: RawLiveEvent) => {
     if (!clientRef.current?.send({ type: 'simulate', event })) addLog('⚠ Sem conexão com o worker.', true);
   };
@@ -346,6 +355,18 @@ export default function PanelPage() {
         </div>
 
         <div className="col">
+          {/* ---------------- Preview (fixa na tela) ---------------- */}
+          <section className="card preview-card">
+            <h2>Pré-visualização</h2>
+            {overlayUrl ? (
+              <div className="preview-wrap" style={{ width: Math.round(previewH * 0.5625), height: previewH }}>
+                <iframe title="Pré-visualização da overlay" src={`${overlayUrl}&mute=1`} style={{ transform: `scale(${previewH / 1920})` }} />
+              </div>
+            ) : (
+              <p className="msg">Conecte ao worker para ver a overlay aqui.</p>
+            )}
+          </section>
+
           {/* ---------------- Tabela de presentes ---------------- */}
           <section className="card">
             <h2>Presentes → efeitos</h2>
@@ -365,16 +386,6 @@ export default function PanelPage() {
             <p className="hint" style={{ marginTop: 8 }}>
               Imagens: arte oficial dos presentes do TikTok (via tik.tools). “Rosa mais cara” = o presente “Rosa” de 10 moedas; a Galáxia só para o jogo e mostra “live encerrada” (não encerra a live do TikTok de verdade). Para trocar os efeitos, edite <code>packages/shared/src/gifts.ts</code>.
             </p>
-          </section>
-
-          {/* ---------------- Preview ---------------- */}
-          <section className="card">
-            <h2>Pré-visualização</h2>
-            {overlayUrl ? (
-              <div className="preview-wrap"><iframe title="Pré-visualização da overlay" src={`${overlayUrl}&mute=1`} /></div>
-            ) : (
-              <p className="msg">Conecte ao worker para ver a overlay aqui.</p>
-            )}
           </section>
 
           {/* ---------------- Simulador ---------------- */}
