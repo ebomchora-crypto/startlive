@@ -223,14 +223,17 @@ export function describeError(err: unknown): string {
   const e = err as { name?: string; message?: string; exception?: { message?: string } } | undefined;
   const name = e?.name ?? '';
   const full = String(e?.message ?? e?.exception?.message ?? err ?? '');
-  if (/UserOffline/i.test(name) || /offline|not live|isn't live/i.test(full)) {
-    return 'O usuário não está ao vivo agora. Vou tentar de novo automaticamente.';
+  if (/UserOffline/i.test(name) || /offline|not live|isn'?t (live|online)|not online/i.test(full)) {
+    return 'Essa conta não está ao vivo agora. Inicie a live no TikTok que eu conecto sozinho.';
+  }
+  if (/fetch|ENOTFOUND|ECONN|ETIMEDOUT|network/i.test(full) && !/Room ID/i.test(full)) {
+    return 'Falha de rede ao falar com o TikTok. Tentando de novo.';
   }
   if (/RateLimit/i.test(name) || /rate.?limit|429/i.test(full)) {
     return 'Limite do servidor de assinatura atingido (Euler Stream). Aguardando para tentar de novo.';
   }
   if (/Room ID|SIGI_STATE|blocked by TikTok/i.test(full)) {
-    return 'Não encontrei a live desse @ (confira o @, se está ao vivo, ou o TikTok bloqueou a consulta). Tentando de novo.';
+    return 'Não achei a live desse @. Confira se o @ está certo (sem espaços) e se a live já começou. Tentando de novo.';
   }
   // Primeira linha apenas: mensagens da biblioteca podem ser longas e multilinha.
   return (full.split('\n')[0] ?? '').slice(0, 160) || 'Erro desconhecido na conexão.';

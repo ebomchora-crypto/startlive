@@ -1,3 +1,5 @@
+import { DEFAULT_THEME, sanitizeTheme, type Theme } from './theme';
+
 export type BoardSize = 'small' | 'medium' | 'large';
 export type Autopilot = 'off' | 'safe' | 'full';
 
@@ -19,6 +21,8 @@ export interface GameSettings {
   giftEffects: boolean;
   /** off = só o chat; safe = chat + evita jogadas fatais; full = chat manda, IA joga e persegue maçãs no resto do tempo. */
   autopilot: Autopilot;
+  /** Cores, modelo da cobra e título. */
+  theme: Theme;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -28,6 +32,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   sound: true,
   giftEffects: true,
   autopilot: 'full',
+  theme: DEFAULT_THEME,
 };
 
 export const SETTINGS_LIMITS = {
@@ -53,6 +58,7 @@ export function sanitizeSettings(input: unknown): GameSettings {
     ),
     sound: typeof o.sound === 'boolean' ? o.sound : d.sound,
     giftEffects: typeof o.giftEffects === 'boolean' ? o.giftEffects : d.giftEffects,
+    theme: sanitizeTheme(o.theme),
     autopilot: o.autopilot === 'off' || o.autopilot === 'safe' || o.autopilot === 'full' ? o.autopilot : d.autopilot,
   };
 }

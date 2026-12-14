@@ -187,7 +187,7 @@ describe('mensagens de erro do conector', () => {
   it('traduz erros comuns e mantém só a primeira linha dos desconhecidos', async () => {
     const { describeError } = await import('./tiktok/connector');
     expect(describeError({ name: 'UserOfflineError', message: 'x' })).toMatch(/não está ao vivo/);
-    expect(describeError(new Error('[fetchRoomIdRoute] Failed to retrieve Room ID from all sources.\n 1. ...'))).toMatch(/Não encontrei a live/);
+    expect(describeError(new Error('[fetchRoomIdRoute] Failed to retrieve Room ID from all sources.\n 1. ...'))).toMatch(/Não achei a live/);
     expect(describeError(new Error('algo estranho\nsegunda linha'))).toBe('algo estranho');
   });
 });

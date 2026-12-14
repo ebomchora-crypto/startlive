@@ -1,4 +1,4 @@
-import { DIRECTIONS, DIRECTION_ARROW, DIRECTION_LABEL, MAX_LIVES, LIKES_PER_GOLDEN, type Direction } from '@startlive/shared';
+import { DEFAULT_THEME, DIRECTIONS, DIRECTION_ARROW, DIRECTION_LABEL, MAX_LIVES, LIKES_PER_GOLDEN, type Direction, type Theme } from '@startlive/shared';
 import type { AlertItem, GameSession } from './session';
 
 export const W = 1080;
@@ -29,6 +29,22 @@ function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number): string 
   return t + '…';
 }
 
+function hexRgb(h: string): [number, number, number] {
+  return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+}
+/** Mistura duas cores #rrggbb (t=0 → a, t=1 → b). */
+function rgba(h: string, a: number): string {
+  const c = hexRgb(h);
+  return `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+}
+
+function mix(a: string, b: string, t: number): string {
+  const x = hexRgb(a);
+  const y = hexRgb(b);
+  const c = x.map((v, i) => Math.round(v + (y[i]! - v) * t));
+  return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+
 function easeOutBack(t: number): number {
   const c1 = 1.70158;
   const c3 = c1 + 1;
@@ -53,10 +69,23 @@ export class OverlayRenderer {
   private bx = 0;
   private by = 0;
 
+  private themeKey = '';
+  private themeSnapshot: Theme = DEFAULT_THEME;
+
   constructor(private canvas: HTMLCanvasElement) {
     canvas.width = W;
     canvas.height = H;
-    this.bg = this.makeBackground();
+    this.bg = this.makeBackground(DEFAULT_THEME);
+  }
+
+  /** Recria as camadas estáticas quando o tema muda no painel. */
+  private applyTheme(th: Theme): void {
+    const key = JSON.stringify([th.bgColor1, th.bgColor2, th.boardColor1, th.boardColor2, th.frameColor1, th.frameColor2]);
+    if (key === this.themeKey) return;
+    this.themeKey = key;
+    this.themeSnapshot = th;
+    this.bg = this.makeBackground(th);
+    this.boardLayer = null;
   }
 
   /** Posição do canvas de uma célula do tabuleiro (para partículas). */
@@ -71,6 +100,7 @@ export class OverlayRenderer {
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
     const e = s.engine;
+    this.applyTheme(e.settings.theme);
     this.layout(e.cols, e.rows);
     s.cellCenter = this.cellCenter;
 
@@ -95,22 +125,22 @@ export class OverlayRenderer {
   /* Camadas estáticas                                                   */
   /* ---------------------------------------------------------------- */
 
-  private makeBackground(): HTMLCanvasElement {
+  private makeBackground(th: Theme): HTMLCanvasElement {
     const c = document.createElement('canvas');
     c.width = W;
     c.height = H;
     const g = c.getContext('2d')!;
     const grad = g.createLinearGradient(0, 0, W, H);
-    grad.addColorStop(0, '#2a0f55');
-    grad.addColorStop(0.5, '#10204f');
-    grad.addColorStop(1, '#07122e');
+    grad.addColorStop(0, th.bgColor1);
+    grad.addColorStop(0.5, mix(th.bgColor1, th.bgColor2, 0.55));
+    grad.addColorStop(1, th.bgColor2);
     g.fillStyle = grad;
     g.fillRect(0, 0, W, H);
     // brilhos suaves
     for (const [x, y, r, col] of [
-      [140, 160, 520, 'rgba(255,79,216,0.18)'],
-      [960, 900, 560, 'rgba(79,227,255,0.14)'],
-      [300, 1750, 540, 'rgba(125,255,178,0.10)'],
+      [140, 160, 520, rgba(th.frameColor1, 0.18)],
+      [960, 900, 560, rgba(th.frameColor2, 0.14)],
+      [300, 1750, 540, rgba(th.snakeColor, 0.1)],
     ] as const) {
       const rg = g.createRadialGradient(x, y, 0, x, y, r);
       rg.addColorStop(0, col);
@@ -139,13 +169,14 @@ export class OverlayRenderer {
     c.height = bh + pad * 2;
     const g = c.getContext('2d')!;
     // moldura
+    const th = this.themeSnapshot;
     const fg = g.createLinearGradient(0, 0, c.width, c.height);
-    fg.addColorStop(0, '#ff4fd8');
-    fg.addColorStop(1, '#4fe3ff');
+    fg.addColorStop(0, th.frameColor1);
+    fg.addColorStop(1, th.frameColor2);
     g.fillStyle = fg;
     rr(g, 0, 0, c.width, c.height, 34);
     g.fill();
-    g.fillStyle = '#150d3a';
+    g.fillStyle = mix(th.boardColor1, '#000000', 0.35);
     rr(g, 6, 6, c.width - 12, c.height - 12, 30);
     g.fill();
     // tabuleiro xadrez
@@ -154,7 +185,7 @@ export class OverlayRenderer {
     g.clip();
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
-        g.fillStyle = (x + y) % 2 === 0 ? '#1d1450' : '#241a5e';
+        g.fillStyle = (x + y) % 2 === 0 ? th.boardColor1 : th.boardColor2;
         g.fillRect(pad + x * this.cell, pad + y * this.cell, this.cell, this.cell);
       }
     }
@@ -172,9 +203,9 @@ export class OverlayRenderer {
     ctx.textBaseline = 'middle';
     ctx.font = `800 58px ${FONT}`;
     ctx.fillStyle = '#ffffff';
-    ctx.shadowColor = 'rgba(255,79,216,0.8)';
+    ctx.shadowColor = rgba(e.settings.theme.frameColor1, 0.8);
     ctx.shadowBlur = 18;
-    ctx.fillText('🐍 COBRINHA DA LIVE', W / 2, 64);
+    ctx.fillText(e.settings.theme.title || ' ', W / 2, 64);
     ctx.shadowBlur = 0;
     ctx.font = `600 27px ${FONT}`;
     ctx.fillStyle = 'rgba(255,255,255,0.78)';
@@ -254,7 +285,7 @@ export class OverlayRenderer {
       const cx = this.bx + (a.x + 0.5) * cell;
       const cy = this.by + (a.y + 0.5) * cell;
       if (a.kind === 'golden') this.drawGolden(ctx, cx, cy, cell, t);
-      else this.drawApple(ctx, cx, cy, cell, t);
+      else this.drawApple(ctx, cx, cy, cell, t, e.settings.theme.appleColor);
     }
 
     this.drawBombs(ctx, s);
@@ -265,12 +296,12 @@ export class OverlayRenderer {
     else if (e.readyLeft > 0) this.drawReady(ctx, s);
   }
 
-  private drawApple(ctx: CanvasRenderingContext2D, cx: number, cy: number, cell: number, t: number): void {
+  private drawApple(ctx: CanvasRenderingContext2D, cx: number, cy: number, cell: number, t: number, color: string): void {
     const pulse = 1 + Math.sin(t * 5 + cx) * 0.05;
     const r = cell * 0.36 * pulse;
     const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r);
-    g.addColorStop(0, '#ff9aa8');
-    g.addColorStop(1, '#ff2d55');
+    g.addColorStop(0, mix(color, '#ffffff', 0.5));
+    g.addColorStop(1, color);
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(cx, cy + r * 0.08, r, 0, Math.PI * 2);
@@ -334,30 +365,74 @@ export class OverlayRenderer {
 
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    const grad = ctx.createLinearGradient(head.x, head.y, tail.x + 0.01, tail.y + 0.01);
-    if (dead) {
-      grad.addColorStop(0, '#8a8aa8');
-      grad.addColorStop(1, '#55557a');
-    } else if (e.speedLeft > 0) {
-      grad.addColorStop(0, '#ffe66d');
-      grad.addColorStop(1, '#ff9f1c');
-    } else {
-      grad.addColorStop(0, '#7dffb2');
-      grad.addColorStop(1, '#1fb5a8');
-    }
+    const th = e.settings.theme;
+    const [c1, c2] = dead ? ['#8a8aa8', '#55557a'] : e.speedLeft > 0 ? ['#ffe66d', '#ff9f1c'] : [th.snakeColor, th.snakeColor2];
+    const n = pts.length;
+    const segColor = (i: number) => mix(c1, c2, n <= 1 ? 0 : i / (n - 1));
 
-    // sombra do corpo
-    ctx.strokeStyle = 'rgba(0,0,0,0.28)';
-    ctx.lineWidth = cell * 0.8;
-    this.strokePath(ctx, pts, 0, 4);
-    // corpo
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = cell * 0.76;
-    this.strokePath(ctx, pts);
-    // brilho
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = cell * 0.24;
-    this.strokePath(ctx, pts, -cell * 0.14, -cell * 0.14);
+    if (th.snakeStyle === 'blocks') {
+      const sz = cell * 0.88;
+      for (let i = n - 1; i >= 0; i--) {
+        const p = pts[i]!;
+        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        rr(ctx, p.x - sz / 2, p.y - sz / 2 + 4, sz, sz, cell * 0.14);
+        ctx.fill();
+        ctx.fillStyle = segColor(i);
+        rr(ctx, p.x - sz / 2, p.y - sz / 2, sz, sz, cell * 0.14);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.2)';
+        rr(ctx, p.x - sz / 2 + 3, p.y - sz / 2 + 3, sz - 6, sz * 0.3, cell * 0.1);
+        ctx.fill();
+      }
+    } else if (th.snakeStyle === 'dots') {
+      for (let i = n - 1; i >= 0; i--) {
+        const p = pts[i]!;
+        const r = cell * (0.4 - 0.1 * (n <= 1 ? 0 : i / (n - 1)));
+        ctx.fillStyle = 'rgba(0,0,0,0.25)';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y + 3, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = segColor(i);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.3)';
+        ctx.beginPath();
+        ctx.arc(p.x - r * 0.3, p.y - r * 0.3, r * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (th.snakeStyle === 'neon') {
+      ctx.save();
+      const grad = ctx.createLinearGradient(head.x, head.y, tail.x + 0.01, tail.y + 0.01);
+      grad.addColorStop(0, c1);
+      grad.addColorStop(1, c2);
+      ctx.shadowColor = c1;
+      ctx.shadowBlur = 26;
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = cell * 0.34;
+      this.strokePath(ctx, pts);
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = cell * 0.1;
+      this.strokePath(ctx, pts);
+      ctx.restore();
+    } else {
+      const grad = ctx.createLinearGradient(head.x, head.y, tail.x + 0.01, tail.y + 0.01);
+      grad.addColorStop(0, c1);
+      grad.addColorStop(1, c2);
+      // sombra do corpo
+      ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+      ctx.lineWidth = cell * 0.8;
+      this.strokePath(ctx, pts, 0, 4);
+      // corpo
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = cell * 0.76;
+      this.strokePath(ctx, pts);
+      // brilho
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = cell * 0.24;
+      this.strokePath(ctx, pts, -cell * 0.14, -cell * 0.14);
+    }
 
     // escudo
     if (e.shieldLeft > 0 && !dead) {
@@ -371,7 +446,7 @@ export class OverlayRenderer {
 
     // cabeça + olhos
     const hr = cell * 0.46;
-    ctx.fillStyle = dead ? '#9a9ab8' : e.speedLeft > 0 ? '#ffd23f' : '#9dffc4';
+    ctx.fillStyle = dead ? '#9a9ab8' : e.speedLeft > 0 ? '#ffd23f' : mix(th.snakeColor, '#ffffff', 0.35);
     ctx.beginPath();
     ctx.arc(head.x, head.y, hr, 0, Math.PI * 2);
     ctx.fill();

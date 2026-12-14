@@ -4,7 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BOARD_PRESETS,
   DEFAULT_SETTINGS,
+  DEFAULT_THEME,
   GIFTS,
+  SNAKE_STYLE_LABEL,
+  THEME_PRESETS,
+  type SnakeStyle,
+  type Theme,
   SETTINGS_LIMITS,
   describeEffect,
   sanitizeSettings,
@@ -27,6 +32,18 @@ interface LogLine {
   text: string;
   ignored?: boolean;
 }
+
+const COLOR_FIELDS: [keyof Theme, string][] = [
+  ['snakeColor', 'Cobra (frente)'],
+  ['snakeColor2', 'Cobra (cauda)'],
+  ['appleColor', 'Maçã'],
+  ['boardColor1', 'Tabuleiro 1'],
+  ['boardColor2', 'Tabuleiro 2'],
+  ['frameColor1', 'Moldura 1'],
+  ['frameColor2', 'Moldura 2'],
+  ['bgColor1', 'Fundo 1'],
+  ['bgColor2', 'Fundo 2'],
+];
 
 const STATE_LABEL: Record<StatusInfo['state'], string> = {
   disconnected: 'Desconectado',
@@ -144,6 +161,8 @@ export default function PanelPage() {
     if (pushTimer.current) clearTimeout(pushTimer.current);
     pushTimer.current = setTimeout(() => clientRef.current?.send({ type: 'settings', settings: next }), 150);
   };
+
+  const updateTheme = (patch: Partial<Theme>) => updateSettings({ theme: { ...settings.theme, ...patch } });
 
   const sim = (event: RawLiveEvent) => {
     if (!clientRef.current?.send({ type: 'simulate', event })) addLog('⚠ Sem conexão com o worker.', true);
@@ -289,6 +308,40 @@ export default function PanelPage() {
             <label className="toggle"><span>🔊 Sons</span><input type="checkbox" checked={settings.sound} onChange={(e) => updateSettings({ sound: e.target.checked })} /></label>
             <label className="toggle"><span>🎁 Efeitos de presente no jogo<br /><span className="hint">Desligado: presentes só geram alerta e ranking (tabela de presentes abaixo).</span></span><input type="checkbox" checked={settings.giftEffects} onChange={(e) => updateSettings({ giftEffects: e.target.checked })} /></label>
 
+          </section>
+
+          {/* ---------------- Aparência ---------------- */}
+          <section className="card">
+            <h2>4 · Aparência (cores e modelo da cobra)</h2>
+            <div className="presets">
+              {Object.entries(THEME_PRESETS).map(([k, p]) => (
+                <button key={k} className="sim" onClick={() => updateSettings({ theme: { ...settings.theme, ...p.theme } as Theme })}>
+                  <span className="swatch" style={{ background: `linear-gradient(90deg, ${p.theme.snakeColor}, ${p.theme.snakeColor2})` }} /> {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="field" style={{ marginTop: 12 }}>
+              <label htmlFor="sstyle">Modelo da cobra</label>
+              <select id="sstyle" value={settings.theme.snakeStyle} onChange={(e) => updateTheme({ snakeStyle: e.target.value as SnakeStyle })}>
+                {(Object.keys(SNAKE_STYLE_LABEL) as SnakeStyle[]).map((k) => (
+                  <option key={k} value={k}>{SNAKE_STYLE_LABEL[k]}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="ttitle">Título do topo</label>
+              <input id="ttitle" type="text" maxLength={30} value={settings.theme.title} onChange={(e) => updateTheme({ title: e.target.value })} />
+            </div>
+            <div className="colorgrid">
+              {COLOR_FIELDS.map(([key, label]) => (
+                <label key={key} className="colorfield">
+                  <input type="color" value={settings.theme[key]} onChange={(e) => updateTheme({ [key]: e.target.value } as Partial<Theme>)} />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+            <button className="sim" style={{ marginTop: 10 }} onClick={() => updateSettings({ theme: DEFAULT_THEME })}>↩ Voltar ao visual padrão</button>
+            <p className="hint">As mudanças aparecem na pré-visualização e na overlay do OBS na hora.</p>
           </section>
         </div>
 
