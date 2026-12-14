@@ -85,9 +85,7 @@ export class GameSession {
     switch (ev.type) {
       case 'comment': {
         if (!ev.command) return;
-        if (e.vote(ev.user, ev.command)) {
-          this.pushFeed('🗳️', ev.user, `votou ${ARROW_EMOJI[ev.command]} ${DIRECTION_LABEL[ev.command].toLowerCase()}`, '#9be7ff');
-        }
+        e.vote(ev.user, ev.command); // o voto vale, mas não aparece na lista de eventos
         return;
       }
       case 'gift': {
