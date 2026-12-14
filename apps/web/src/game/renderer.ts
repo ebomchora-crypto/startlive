@@ -226,6 +226,10 @@ export class OverlayRenderer {
     if (mid.length) {
       ctx.fillStyle = '#4fe3ff';
       ctx.fillText(mid.join('   '), W / 2, y);
+    } else if (e.settings.autopilot !== 'off') {
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.font = `600 24px ${FONT}`;
+      ctx.fillText(e.settings.autopilot === 'full' ? '🤖 piloto automático' : '🤖 anti-batida', W / 2, y);
     }
 
     ctx.textAlign = 'right';
@@ -448,18 +452,18 @@ export class OverlayRenderer {
     ctx.scale(Math.max(0.01, pop), Math.max(0.01, pop));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `900 110px ${FONT}`;
-    ctx.fillStyle = '#ff4f6d';
-    ctx.shadowColor = 'rgba(255,79,109,0.8)';
+    ctx.font = `900 ${e.won ? 92 : 110}px ${FONT}`;
+    ctx.fillStyle = e.won ? '#ffd166' : '#ff4f6d';
+    ctx.shadowColor = e.won ? 'rgba(255,209,102,0.9)' : 'rgba(255,79,109,0.8)';
     ctx.shadowBlur = 24;
-    ctx.fillText('GAME OVER', 0, -150);
+    ctx.fillText(e.won ? '🏆 ZEROU O JOGO!' : 'GAME OVER', 0, -150);
     ctx.shadowBlur = 0;
     ctx.font = `800 70px ${FONT}`;
     ctx.fillStyle = '#ffd166';
     ctx.fillText(`${e.lastScore} pontos`, 0, -40);
     ctx.font = `700 40px ${FONT}`;
     ctx.fillStyle = '#e8e6ff';
-    ctx.fillText(`Tamanho final: ${Math.max(e.size, 3)}`, 0, 28);
+    ctx.fillText(e.won ? 'Tabuleiro 100% preenchido!' : `Tamanho final: ${Math.max(e.size, 3)}`, 0, 28);
     if (e.lastWasRecord && e.lastScore > 0) {
       const p = 1 + Math.sin(s.now / 140) * 0.06;
       ctx.save();

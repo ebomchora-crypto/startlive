@@ -160,8 +160,13 @@ export class GameSession {
         return;
       }
       case 'gameover':
-        this.sfx?.play('gameover');
+        this.sfx?.play(fx.won ? 'bigGift' : 'gameover');
         this.shake = 22;
+        if (fx.won) {
+          for (let i = 0; i < 5; i++) {
+            this.burst(180 + i * 180, 700, 40, ['#ffd166', '#ff4fd8', '#4fe3ff', '#7dffb2']);
+          }
+        }
         return;
       case 'restart':
         this.sfx?.play('restart');

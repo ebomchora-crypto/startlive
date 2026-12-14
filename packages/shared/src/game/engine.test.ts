@@ -11,8 +11,8 @@ function seeded(seed = 1) {
   };
 }
 
-/** Passos que a cabeça (x=3) dá até a última coluna (x=10) do tabuleiro pequeno. */
-const TO_WALL = 7;
+/** Passos que a cabeça (x=3) dá até a última coluna (x=11) do tabuleiro pequeno (12 colunas). */
+const TO_WALL = 8;
 
 function make(over: Partial<GameSettings> = {}) {
   const settings: GameSettings = {
@@ -20,6 +20,7 @@ function make(over: Partial<GameSettings> = {}) {
     board: 'small', // 11 x 13
     speed: 10, // 1 passo = 100ms
     voteWindowMs: 300,
+    autopilot: 'off',
     ...over,
   };
   const e = new SnakeEngine({ settings, rng: seeded(), readyMs: 0 });
@@ -279,7 +280,7 @@ describe('presentes, seguidores e likes', () => {
 
 describe('contagem inicial (Prepare-se)', () => {
   it('a cobra fica parada durante a contagem, mas os votos já valem', () => {
-    const settings: GameSettings = { ...DEFAULT_SETTINGS, board: 'small', speed: 10, voteWindowMs: 300 };
+    const settings: GameSettings = { ...DEFAULT_SETTINGS, board: 'small', speed: 10, voteWindowMs: 300, autopilot: 'off' };
     const e = new SnakeEngine({ settings, rng: seeded() }); // contagem padrão de 3s
     const start = { ...e.head };
     expect(e.readyLeft).toBe(3000);
@@ -292,7 +293,7 @@ describe('contagem inicial (Prepare-se)', () => {
   });
 
   it('cada rodada nova também começa com a contagem', () => {
-    const settings: GameSettings = { ...DEFAULT_SETTINGS, board: 'small', speed: 10, voteWindowMs: 300 };
+    const settings: GameSettings = { ...DEFAULT_SETTINGS, board: 'small', speed: 10, voteWindowMs: 300, autopilot: 'off' };
     const e = new SnakeEngine({ settings, rng: seeded(), readyMs: 1000 });
     e.advance(1000);
     e.advance(2000); // bate na parede
@@ -307,8 +308,83 @@ describe('configurações em tempo real', () => {
   it('trocar o tamanho do tabuleiro reinicia a rodada com as novas dimensões', () => {
     const e = make();
     e.applySettings({ ...e.settings, board: 'large' });
-    expect(e.cols).toBe(17);
-    expect(e.rows).toBe(21);
+    expect(e.cols).toBe(18);
+    expect(e.rows).toBe(22);
     expect(e.size).toBe(3);
+  });
+});
+
+describe('piloto automático', () => {
+  function run(e: SnakeEngine, steps: number) {
+    for (let i = 0; i < steps && e.phase === 'playing'; i++) e.advance(100);
+  }
+
+  it('modo safe: sem votos nunca bate na parede', () => {
+    const e = make({ autopilot: 'safe' });
+    run(e, 3000);
+    expect(e.phase).toBe('playing');
+  });
+
+  it('modo full: joga sozinho até ZERAR o jogo (tabuleiro cheio), sem nunca morrer', () => {
+    const e = make({ autopilot: 'full', speed: 14 });
+    e.placeApple(8, 2);
+    let steps = 0;
+    while (e.phase === 'playing' && steps++ < 200_000) e.advance(1000 / 14 + 0.01);
+    expect(e.won).toBe(true);
+    expect(e.snake.length).toBe(e.cols * e.rows);
+  });
+
+  it('votos do chat têm prioridade quando a jogada é segura', () => {
+    const e = make({ autopilot: 'full' });
+    e.apples = [];
+    e.placeApple(11, 6); // maçã em linha reta: a IA segue em frente até o chat votar
+    e.vote('ana', 'down');
+    e.vote('bia', 'down');
+    e.advance(300);
+    expect(e.dir).toBe('down');
+  });
+
+  it('o chat não consegue mandar a cobra para a parede: a IA desvia', () => {
+    const e = make({ autopilot: 'safe' });
+    e.advance(TO_WALL * 100); // cabeça na última coluna, indo para a direita
+    expect(e.head.x).toBe(11);
+    e.vote('ana', 'right');
+    e.vote('bia', 'right');
+    e.advance(500);
+    expect(e.phase).toBe('playing');
+  });
+
+  it('autopilot desligado mantém o comportamento antigo (bate na parede)', () => {
+    const e = make({ autopilot: 'off' });
+    e.advance(2000);
+    expect(e.phase).toBe('gameover');
+    expect(e.won).toBe(false);
+  });
+});
+
+describe('zerar o jogo', () => {
+  it('encher o tabuleiro inteiro vence a rodada e reinicia sozinho', () => {
+    const e = make();
+    const { cols, rows } = e;
+    // caminho em "cobrinha" por todas as células
+    const path: { x: number; y: number }[] = [];
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) path.push({ x: y % 2 === 0 ? x : cols - 1 - x, y });
+    }
+    const last = path[path.length - 1]!;
+    const before = path[path.length - 2]!;
+    e.snake = path.slice(0, -1).reverse(); // cabeça = penúltima célula
+    e.prevSnake = e.snake.map((p) => ({ ...p }));
+    e.dir = last.x > before.x ? 'right' : last.x < before.x ? 'left' : 'down';
+    e.apples = [];
+    e.placeApple(last.x, last.y);
+    e.advance(100);
+    expect(e.snake.length).toBe(cols * rows);
+    expect(e.phase).toBe('gameover');
+    expect(e.won).toBe(true);
+    expect(e.drainFx().some((f) => f.type === 'gameover' && f.won)).toBe(true);
+    e.advance(GAME_OVER_DELAY_MS + 100);
+    expect(e.phase).toBe('playing');
+    expect(e.won).toBe(false);
   });
 });

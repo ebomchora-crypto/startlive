@@ -6,6 +6,7 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_LIMITS,
   sanitizeSettings,
+  type Autopilot,
   type BigGiftEffect,
   type BoardSize,
   type GameSettings,
@@ -256,6 +257,16 @@ export default function PanelPage() {
             <div className="field">
               <div className="slider-head"><label>Velocidade da cobra</label><span className="val">{settings.speed} passos/s</span></div>
               <input type="range" min={SETTINGS_LIMITS.speed.min} max={SETTINGS_LIMITS.speed.max} step={1} value={settings.speed} onChange={(e) => updateSettings({ speed: Number(e.target.value) })} />
+            </div>
+
+            <div className="field">
+              <label htmlFor="auto">Piloto automático (cobra que não morre)</label>
+              <select id="auto" value={settings.autopilot} onChange={(e) => updateSettings({ autopilot: e.target.value as Autopilot })}>
+                <option value="full">🤖 Total — joga sozinha e zera o jogo; o chat manda quando é seguro</option>
+                <option value="safe">🛡️ Anti-batida — segue o chat, mas nunca faz jogada fatal</option>
+                <option value="off">Desligado — só o chat (a cobra pode morrer)</option>
+              </select>
+              <p className="hint">Com o piloto, a cobra enche o tabuleiro e o jogo é zerado (🏆). Velocidade maior zera mais rápido.</p>
             </div>
 
             <div className="field">

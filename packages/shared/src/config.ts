@@ -1,10 +1,12 @@
 export type BoardSize = 'small' | 'medium' | 'large';
+export type Autopilot = 'off' | 'safe' | 'full';
 export type BigGiftEffect = 'speed' | 'shield' | 'apples' | 'random';
 
+/** Dimensões pares: permitem um ciclo hamiltoniano (caminho que cobre todas as casas) para o piloto automático. */
 export const BOARD_PRESETS: Record<BoardSize, { cols: number; rows: number; label: string }> = {
-  small: { cols: 11, rows: 13, label: 'Pequeno (11×13)' },
-  medium: { cols: 14, rows: 17, label: 'Médio (14×17)' },
-  large: { cols: 17, rows: 21, label: 'Grande (17×21)' },
+  small: { cols: 12, rows: 14, label: 'Pequeno (12×14)' },
+  medium: { cols: 14, rows: 18, label: 'Médio (14×18)' },
+  large: { cols: 18, rows: 22, label: 'Grande (18×22)' },
 };
 
 export interface GameSettings {
@@ -19,16 +21,19 @@ export interface GameSettings {
   bigGiftEffect: BigGiftEffect;
   /** Valor mínimo (moedas) para o presente ser considerado "grande". */
   bigGiftMinCoins: number;
+  /** off = só o chat; safe = chat + evita jogadas fatais; full = chat manda, IA joga e persegue maçãs no resto do tempo. */
+  autopilot: Autopilot;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
-  speed: 5,
-  board: 'medium',
+  speed: 8,
+  board: 'small',
   voteWindowMs: 1000,
   sound: true,
   giftEffects: true,
   bigGiftEffect: 'random',
   bigGiftMinCoins: 100,
+  autopilot: 'full',
 };
 
 export const SETTINGS_LIMITS = {
@@ -62,6 +67,7 @@ export function sanitizeSettings(input: unknown): GameSettings {
       o.bigGiftEffect === 'random'
         ? o.bigGiftEffect
         : d.bigGiftEffect,
+    autopilot: o.autopilot === 'off' || o.autopilot === 'safe' || o.autopilot === 'full' ? o.autopilot : d.autopilot,
     bigGiftMinCoins: Math.round(
       clampNum(o.bigGiftMinCoins, SETTINGS_LIMITS.bigGiftMinCoins.min, SETTINGS_LIMITS.bigGiftMinCoins.max, d.bigGiftMinCoins),
     ),

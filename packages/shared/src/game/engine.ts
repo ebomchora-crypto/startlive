@@ -11,7 +11,7 @@ export type BigEffect = 'speed' | 'shield' | 'apples';
 /** Efeitos visuais/sonoros que o renderizador consome (drainFx). */
 export type FxEvent =
   | { type: 'eat'; x: number; y: number; golden: boolean }
-  | { type: 'gameover'; score: number; size: number; record: boolean }
+  | { type: 'gameover'; score: number; size: number; record: boolean; won: boolean }
   | { type: 'restart' }
   | { type: 'protected'; by: 'shield' | 'life'; x: number; y: number }
   | { type: 'effect'; effect: BigEffect }
@@ -69,6 +69,8 @@ export class SnakeEngine {
   rows = 0;
 
   phase: GamePhase = 'playing';
+  /** Verdadeiro quando a rodada terminou com o tabuleiro cheio (jogo zerado). */
+  won = false;
   snake: Point[] = [];
   /** Posição dos segmentos antes do último passo (para interpolação visual). */
   prevSnake: Point[] = [];
@@ -108,10 +110,14 @@ export class SnakeEngine {
   private growPending = 0;
   private likeCounter = 0;
   private voteSeq = 0;
+  /** Até esse instante (relógio do motor) a direção votada pelo chat tem prioridade sobre a IA. */
+  private commandUntil = 0;
   private fx: FxEvent[] = [];
   private contrib = new Map<string, number>();
   private rng: () => number;
   private readyMs: number;
+  /** Posição de cada casa no ciclo hamiltoniano (null se o tabuleiro não permitir). */
+  private cycleIdx: Int32Array | null = null;
 
   constructor(opts: EngineOptions) {
     this.settings = opts.settings;
@@ -184,12 +190,12 @@ export class SnakeEngine {
     this.acc += dtMs;
     // Limita passos por chamada: se a aba ficou em segundo plano, não "recupera" minutos de uma vez.
     let guard = 0;
-    while (this.phase === 'playing' && this.acc >= this.stepMs && guard++ < 8) {
+    while (this.phase === 'playing' && this.acc >= this.stepMs && guard++ < 40) {
       const ms = this.stepMs;
       this.acc -= ms;
       this.tick(ms);
     }
-    if (guard >= 8) this.acc = 0;
+    if (guard >= 40) this.acc = 0;
     this.alpha = this.phase === 'playing' ? Math.min(1, this.acc / this.stepMs) : 1;
   }
 
@@ -268,7 +274,10 @@ export class SnakeEngine {
     const preset = BOARD_PRESETS[this.settings.board];
     this.cols = preset.cols;
     this.rows = preset.rows;
-    const cy = Math.floor(this.rows / 2);
+    this.buildCycle();
+    // Linha par: o ciclo percorre as colunas 1..N para a direita nessa linha, alinhado com a cobra inicial.
+    let cy = Math.floor((this.rows - 1) / 2);
+    if (cy % 2 === 1) cy--;
     this.snake = [];
     for (let i = 0; i < INITIAL_LENGTH; i++) this.snake.push({ x: START_X - i, y: cy });
     this.prevSnake = this.snake.map((p) => ({ ...p }));
@@ -287,6 +296,8 @@ export class SnakeEngine {
     this.acc = 0;
     this.alpha = 0;
     this.phase = 'playing';
+    this.won = false;
+    this.commandUntil = 0;
     this.gameOverLeft = 0;
     this.readyLeft = this.readyMs;
     this.spawnApple('normal');
@@ -343,13 +354,26 @@ export class SnakeEngine {
 
   private step(): void {
     // Aplica a direção vencedora, nunca invertendo 180°.
+    let voted: Direction | null = null;
+    const voters = this.pendingVoters;
     if (this.pendingDir) {
       if (this.pendingDir !== OPPOSITE[this.dir]) {
+        voted = this.pendingDir;
         this.dir = this.pendingDir;
-        for (const u of this.pendingVoters) this.addContribution(u, CONTRIB_COMMAND);
       }
       this.pendingDir = null;
       this.pendingVoters = [];
+    }
+
+    // Piloto automático: o chat manda, a IA só impede jogadas fatais (e, no modo "full", persegue maçãs).
+    if (this.settings.autopilot !== 'off') {
+      const commanded = voted !== null || this.clock < this.commandUntil;
+      const prefer = this.settings.autopilot === 'safe' || commanded;
+      this.dir = this.cycleIdx ? this.cycleSteer(prefer) : this.autoSteer(prefer);
+    }
+    if (voted && this.dir === voted) {
+      for (const u of voters) this.addContribution(u, CONTRIB_COMMAND);
+      this.commandUntil = this.clock + Math.max(1500, this.settings.voteWindowMs * 1.5);
     }
 
     let target = this.nextHead(this.dir);
@@ -385,6 +409,148 @@ export class SnakeEngine {
     } else {
       this.snake.pop();
     }
+
+    if (this.snake.length >= this.cols * this.rows) this.die(true);
+  }
+
+  /** Constrói um ciclo hamiltoniano. Requer linhas pares (ou colunas pares, via transposição). */
+  private buildCycle(): void {
+    const { cols, rows } = this;
+    const make = (C: number, R: number): Point[] | null => {
+      if (R % 2 !== 0 || C < 2) return null;
+      const out: Point[] = [];
+      for (let x = 0; x < C; x++) out.push({ x, y: 0 });
+      for (let y = 1; y < R; y++) {
+        if (y % 2 === 1) for (let x = C - 1; x >= 1; x--) out.push({ x, y });
+        else for (let x = 1; x < C; x++) out.push({ x, y });
+      }
+      for (let y = R - 1; y >= 1; y--) out.push({ x: 0, y });
+      return out;
+    };
+    let cells = make(cols, rows);
+    if (!cells) {
+      const t = make(rows, cols);
+      cells = t ? t.map((p) => ({ x: p.y, y: p.x })) : null;
+    }
+    if (!cells) {
+      this.cycleIdx = null;
+      return;
+    }
+    const idx = new Int32Array(cols * rows);
+    cells.forEach((p, i) => (idx[p.y * cols + p.x] = i));
+    this.cycleIdx = idx;
+  }
+
+  /**
+   * Piloto com ciclo hamiltoniano + atalhos seguros: seguir o ciclo nunca mata; atalhos só são
+   * permitidos se a cabeça continuar "atrás" da cauda no ciclo (sobra espaço). Isso garante
+   * que a cobra nunca se encurrala e, jogando tempo suficiente, enche o tabuleiro (zera o jogo).
+   * O chat (direção atual, quando `preferCurrent`) vale sempre que o movimento for seguro.
+   */
+  private cycleSteer(preferCurrent: boolean): Direction {
+    const cyc = this.cycleIdx!;
+    const { cols } = this;
+    const N = cols * this.rows;
+    const at = (p: Point) => cyc[p.y * cols + p.x]!;
+    const fwd = (a: number, b: number) => (((b - a) % N) + N) % N;
+    const h = at(this.head);
+    const t = at(this.snake[this.snake.length - 1]!);
+    const available = Math.max(0, fwd(h, t) - 1);
+
+    // maçã alvo: a mais próxima à frente no ciclo (dourada conta como 3 casas mais perto)
+    let target = h;
+    let best = Infinity;
+    for (const a of this.apples) {
+      const dd = fwd(h, cyc[a.y * cols + a.x]!) - (a.kind === 'golden' ? 3 : 0);
+      if (dd < best) {
+        best = dd;
+        target = cyc[a.y * cols + a.x]!;
+      }
+    }
+
+    type Cand = { dir: Direction; toApple: number };
+    const legal: Cand[] = [];
+    for (const d of DIRECTIONS) {
+      if (d === OPPOSITE[this.dir]) continue;
+      const n = this.nextHead(d);
+      if (this.isFatal(n)) continue;
+      const ni = at(n);
+      const step = fwd(h, ni);
+      const eats = this.apples.some((a) => a.x === n.x && a.y === n.y);
+      const margin = 1 + this.growPending + (eats ? 1 : 0);
+      if (step === 1 || (step >= 1 && step <= available - margin)) legal.push({ dir: d, toApple: fwd(ni, target) });
+    }
+    if (legal.length === 0) return this.dir; // sem saída segura: o fluxo normal trata
+    if (preferCurrent && legal.some((c) => c.dir === this.dir)) return this.dir;
+    legal.sort((a, b) => a.toApple - b.toApple);
+    return legal[0]!.dir;
+  }
+
+  /**
+   * Escolhe a direção segura. Descarta jogadas fatais e, entre as restantes, prefere as que mantêm
+   * um caminho até a própria cauda (evita se encurralar). `preferCurrent` mantém a direção atual
+   * quando ela é segura; senão vai pela rota mais curta até uma maçã.
+   */
+  private autoSteer(preferCurrent: boolean): Direction {
+    const opts = DIRECTIONS.filter((d) => d !== OPPOSITE[this.dir]);
+    const evals = opts.filter((d) => !this.isFatal(this.nextHead(d))).map((d) => this.evaluate(d));
+    if (evals.length === 0) return this.dir; // sem saída: o fluxo normal trata (vida/escudo/game over)
+    let pool = evals.filter((e) => e.tailReachable);
+    if (pool.length === 0) {
+      const maxArea = Math.max(...evals.map((e) => e.area));
+      pool = evals.filter((e) => e.area === maxArea);
+    }
+    if (preferCurrent) {
+      const cur = pool.find((e) => e.dir === this.dir);
+      if (cur) return cur.dir;
+    }
+    pool.sort((a, b) => a.appleDist - b.appleDist || b.area - a.area);
+    return pool[0]!.dir;
+  }
+
+  /** Simula um passo na direção `dir` e mede área livre alcançável, acesso à cauda e distância até maçãs. */
+  private evaluate(dir: Direction): { dir: Direction; area: number; tailReachable: boolean; appleDist: number } {
+    const { cols, rows } = this;
+    const idx = (p: Point) => p.y * cols + p.x;
+    const target = this.nextHead(dir);
+    const eats = this.apples.some((a) => a.x === target.x && a.y === target.y);
+    const grows = eats || this.growPending > 0;
+    const keep = grows ? this.snake.length : this.snake.length - 1;
+    const blocked = new Uint8Array(cols * rows);
+    for (let i = 0; i < keep; i++) blocked[idx(this.snake[i]!)] = 1;
+    blocked[idx(target)] = 1;
+    const tail = keep > 0 ? this.snake[keep - 1]! : target;
+    const tailIdx = idx(tail);
+
+    const dist = new Int32Array(cols * rows).fill(-1);
+    const queue: number[] = [idx(target)];
+    dist[idx(target)] = 0;
+    let area = 0;
+    for (let qi = 0; qi < queue.length; qi++) {
+      const cur = queue[qi]!;
+      const cx = cur % cols;
+      const cy = (cur - cx) / cols;
+      for (const d of DIRECTIONS) {
+        const nx = cx + DELTA[d].x;
+        const ny = cy + DELTA[d].y;
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+        const ni = ny * cols + nx;
+        if (dist[ni] !== -1) continue;
+        if (blocked[ni] && ni !== tailIdx) continue; // a cauda vai sair do lugar
+        dist[ni] = dist[cur]! + 1;
+        if (ni !== tailIdx) area++;
+        queue.push(ni);
+      }
+    }
+
+    let appleDist = eats ? 0 : 1e6;
+    for (const a of this.apples) {
+      const dd = dist[a.y * cols + a.x]!;
+      if (dd < 0) continue;
+      const score = a.kind === 'golden' ? dd - 2 : dd; // maçã dourada vale a pena um pouco mais
+      if (score < appleDist) appleDist = score;
+    }
+    return { dir, area, tailReachable: dist[tailIdx]! >= 0, appleDist };
   }
 
   private nextHead(dir: Direction): Point {
@@ -414,8 +580,9 @@ export class SnakeEngine {
     return options[Math.floor(this.rng() * options.length)]!;
   }
 
-  private die(): void {
+  private die(won = false): void {
     this.phase = 'gameover';
+    this.won = won;
     this.lastScore = this.score;
     this.lastWasRecord = this.score > this.record;
     if (this.score > this.record) this.record = this.score;
@@ -423,7 +590,7 @@ export class SnakeEngine {
     this.votes.clear();
     this.roundEndsAt = null;
     this.alpha = 1;
-    this.fx.push({ type: 'gameover', score: this.score, size: this.size, record: this.lastWasRecord });
+    this.fx.push({ type: 'gameover', score: this.score, size: this.size, record: this.lastWasRecord, won });
   }
 
   private pickBigEffect(): BigEffect {

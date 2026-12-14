@@ -100,10 +100,12 @@ https://SEU-FRONT/overlay?ws=<URL do worker>&token=<token da overlay>
 
 | Item | Como funciona |
 |---|---|
-| Movimento | A cobra anda sozinha na grade, em ritmo constante (configurável: 2–14 passos/s, padrão 5). |
+| Movimento | A cobra anda sozinha na grade, em ritmo constante (configurável: 2–14 passos/s, padrão 8). |
 | Comandos | `cima` `baixo` `esquerda` `direita`, setas `↑ ↓ ← →` (e emojis ⬆️⬇️⬅️➡️) e `w a s d`. Sem diferenciar maiúsculas nem acentos. O comentário **inteiro** precisa ser o comando (“vai pra cima” não conta). |
 | Votação | Os comandos numa janela (padrão **1 s**) são contados; a direção mais votada vence no próximo passo. **Cada pessoa vale 1 voto por janela** (o último vale), então um troll sozinho não controla o jogo. Empate: vence quem chegou primeiro ao total. |
 | Inverter | A cobra **nunca** inverte 180° de uma vez. |
+| Piloto automático | Padrão **Total**: a cobra joga o tempo todo e **não morre**. Usa um ciclo hamiltoniano (caminho que passa por todas as casas) com atalhos seguros até as maçãs. O chat manda na direção sempre que a jogada é segura; se o voto levaria à morte, a IA desvia. Quando o chat para de votar, a IA vai atrás das maçãs. Em testes simulados (60 partidas) **zerou o jogo em 100%, sem morrer**. Modos: *Total*, *Anti-batida* (segue o chat sem jogadas fatais) e *Desligado* (como no jogo clássico). |
+| Zerar o jogo | Encher o tabuleiro inteiro mostra “🏆 ZEROU O JOGO!” e reinicia sozinho. Tempo aproximado até zerar com piloto Total: pequeno ≈ 13 min em velocidade 8 (≈ 7 min na 14); médio ≈ 30 min em velocidade 8; grande ≈ 1h+. Aumente a velocidade para zerar mais rápido. |
 | Maçã | +1 bloco e +1 ponto. **Maçã dourada** (a cada 100 likes): +5 pontos. |
 | Game over | Bater na parede ou no corpo encerra a rodada, mostra a pontuação, **espera 5 s e reinicia sozinho**. Toda rodada começa com uma contagem “Prepare-se” de 3 s (votos já valem). |
 | Presente pequeno | Cobra cresce 1 bloco + alerta com o nome. |
@@ -117,7 +119,7 @@ https://SEU-FRONT/overlay?ws=<URL do worker>&token=<token da overlay>
 
 ## Configurações (painel)
 
-Velocidade · tamanho do tabuleiro (pequeno 11×13, médio 14×17, grande 17×21) · tempo de votação · sons ·
+Piloto automático · velocidade · tamanho do tabuleiro (pequeno 12×14, médio 14×18, grande 18×22) · tempo de votação · sons ·
 efeitos de presente (desligado = presentes só geram alerta e ranking) · efeito do presente grande ·
 valor mínimo (moedas) do presente grande. Ficam salvas no `localStorage` do navegador do painel e no
 `data/settings.json` do worker; o painel reenvia ao worker sempre que conecta.
