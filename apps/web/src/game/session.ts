@@ -64,6 +64,8 @@ export class GameSession {
   /** Cresce a cada tremor de tela (game over / presente grande). */
   shake = 0;
   now = 0;
+  /** Último presente recebido (a faixa de presentes pisca o card correspondente). */
+  giftFlash: { id: string | null; at: number } | null = null;
   private nextId = 1;
 
   constructor(
@@ -92,6 +94,7 @@ export class GameSession {
       }
       case 'gift': {
         e.gift(ev.user, ev.effect, ev.count);
+        this.giftFlash = { id: ev.giftId, at: this.now };
         const qty = ev.count > 1 ? ` x${ev.count}` : '';
         const image = GIFTS.find((g) => g.id === ev.giftId)?.image;
         const what = e.settings.giftEffects ? describeEffect(ev.effect, ev.count) : 'Obrigado pelo presente!';

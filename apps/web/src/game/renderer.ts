@@ -1,17 +1,10 @@
-import { DEFAULT_THEME, DIRECTIONS, DIRECTION_ARROW, DIRECTION_LABEL, MAX_LIVES, LIKES_PER_GOLDEN, type Direction, type Theme } from '@startlive/shared';
+import { DEFAULT_THEME, GIFTS, MAX_LIVES, LIKES_PER_GOLDEN, type Theme } from '@startlive/shared';
 import type { AlertItem, GameSession } from './session';
 
 export const W = 1080;
 export const H = 1920;
 
 const FONT = '"Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, "Apple Color Emoji", "Noto Color Emoji", sans-serif';
-
-const DIR_COLOR: Record<Direction, string> = {
-  up: '#4fe3ff',
-  down: '#ff8fab',
-  left: '#ffd166',
-  right: '#7dffb2',
-};
 
 const BOARD_AREA = { x: 40, y: 318, w: 1000, h: 1072 };
 const VOTE_Y = 1430;
@@ -209,7 +202,7 @@ export class OverlayRenderer {
     ctx.shadowBlur = 0;
     ctx.font = `600 27px ${FONT}`;
     ctx.fillStyle = 'rgba(255,255,255,0.78)';
-    ctx.fillText('Comente: CIMA · BAIXO · ESQUERDA · DIREITA  (ou ↑ ↓ ← → / W A S D)', W / 2, 112);
+    ctx.fillText('A cobra joga sozinha — os presentes mudam o jogo!', W / 2, 112);
 
     const cards: [string, string, string][] = [
       ['PONTOS', String(e.score), '#ffd166'],
@@ -642,77 +635,59 @@ export class OverlayRenderer {
   /* Votação                                                             */
   /* ---------------------------------------------------------------- */
 
+  /** Faixa com os presentes e o que cada um faz (ex.: Rosa = 1 maçã, Perfume = 5 bombas). */
   private drawVotes(ctx: CanvasRenderingContext2D, s: GameSession): void {
-    const e = s.engine;
-    const counts = e.roundEndsAt !== null ? e.voteCounts() : (e.lastVote && e.clock - e.lastVote.at < 900 ? e.lastVote.counts : e.voteCounts());
-    const showingResult = e.roundEndsAt === null && e.lastVote !== null && e.clock - e.lastVote.at < 900;
-    const winner = showingResult ? e.lastVote!.winner : null;
-    const total = DIRECTIONS.reduce((acc, d) => acc + counts[d], 0);
-    const max = Math.max(1, ...DIRECTIONS.map((d) => counts[d]));
-
-    ctx.textAlign = 'left';
+    const top = VOTE_Y - 20;
+    ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `800 30px ${FONT}`;
+    ctx.font = `900 30px ${FONT}`;
     ctx.fillStyle = '#fff';
-    ctx.fillText('🗳️ VOTAÇÃO', 48, VOTE_Y - 4);
-    ctx.textAlign = 'right';
-    ctx.font = `600 26px ${FONT}`;
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.fillText(total > 0 ? `${total} voto${total > 1 ? 's' : ''}` : 'aguardando comandos…', W - 48, VOTE_Y - 4);
+    ctx.shadowColor = rgba(s.engine.settings.theme.frameColor1, 0.8);
+    ctx.shadowBlur = 14;
+    ctx.fillText('🎁 MANDE UM PRESENTE E VEJA O QUE ACONTECE', W / 2, top + 6);
+    ctx.shadowBlur = 0;
 
-    const cw = 235;
-    const gap = 20;
-    DIRECTIONS.forEach((d, i) => {
+    const n = GIFTS.length;
+    const gap = 10;
+    const cw = Math.floor((1000 - gap * (n - 1)) / n);
+    const y = top + 28;
+    const h = 134;
+    GIFTS.forEach((g, i) => {
       const x = 40 + i * (cw + gap);
-      const y = VOTE_Y + 28;
-      const h = 92;
-      const isWinner = winner === d;
-      ctx.fillStyle = 'rgba(10,6,38,0.78)';
-      rr(ctx, x, y, cw, h, 22);
-      ctx.fill();
-      // barra proporcional
-      const frac = counts[d] / max;
-      if (counts[d] > 0) {
-        ctx.save();
-        rr(ctx, x, y, cw, h, 22);
-        ctx.clip();
-        ctx.fillStyle = DIR_COLOR[d];
-        ctx.globalAlpha = isWinner ? 0.55 : 0.32;
-        ctx.fillRect(x, y, cw * frac, h);
-        ctx.restore();
+      const flash = s.giftFlash && s.giftFlash.id === g.id ? Math.max(0, 1 - (s.now - s.giftFlash.at) / 1500) : 0;
+      const color = g.effect.kind === 'bombs' ? '#ff5d8a' : g.effect.kind === 'apples' ? '#7dffb2' : '#b693ff';
+      ctx.save();
+      if (flash > 0) {
+        const sc = 1 + flash * 0.08;
+        ctx.translate(x + cw / 2, y + h / 2);
+        ctx.scale(sc, sc);
+        ctx.translate(-(x + cw / 2), -(y + h / 2));
       }
-      ctx.strokeStyle = DIR_COLOR[d];
-      ctx.lineWidth = isWinner ? 6 : 3;
-      ctx.globalAlpha = isWinner ? 1 : 0.6;
-      rr(ctx, x, y, cw, h, 22);
+      ctx.fillStyle = flash > 0 ? rgba(color, 0.35) : 'rgba(10,6,38,0.8)';
+      rr(ctx, x, y, cw, h, 20);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = flash > 0 ? 6 : 3;
+      ctx.globalAlpha = flash > 0 ? 1 : 0.65;
+      rr(ctx, x, y, cw, h, 20);
       ctx.stroke();
       ctx.globalAlpha = 1;
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'left';
-      ctx.font = `900 52px ${FONT}`;
-      ctx.fillStyle = DIR_COLOR[d];
-      ctx.fillText(DIRECTION_ARROW[d], x + 18, y + h / 2 + 2);
-      ctx.font = `600 22px ${FONT}`;
-      ctx.fillStyle = 'rgba(255,255,255,0.8)';
-      ctx.fillText(DIRECTION_LABEL[d], x + 78, y + 28);
-      ctx.textAlign = 'right';
-      ctx.font = `800 46px ${FONT}`;
-      ctx.fillStyle = '#fff';
-      ctx.fillText(String(counts[d]), x + cw - 20, y + h / 2 + 12);
+      const img = this.image(g.image);
+      if (img) ctx.drawImage(img, x + (cw - 58) / 2, y + 4, 58, 58);
+      ctx.textAlign = 'center';
+      ctx.font = `700 17px ${FONT}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.fillText(fit(ctx, g.label, cw - 8), x + cw / 2, y + 70);
+      ctx.fillStyle = color;
+      ctx.font = `900 30px ${FONT}`;
+      const e = g.effect;
+      const text = e.kind === 'apples' ? `${e.amount}🍎` : e.kind === 'bombs' ? `${e.amount}💣` : '🌌 FIM';
+      ctx.fillText(text, x + cw / 2, y + 96);
+      ctx.font = `600 15px ${FONT}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.fillText(e.kind === 'apples' ? 'maçãs' : e.kind === 'bombs' ? 'bombas' : 'encerra a live', x + cw / 2, y + 120);
+      ctx.restore();
     });
-
-    // tempo restante da janela de votação
-    const by = VOTE_Y + 28 + 92 + 14;
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    rr(ctx, 40, by, 1000, 10, 5);
-    ctx.fill();
-    if (e.roundEndsAt !== null) {
-      const win = e.settings.voteWindowMs;
-      const left = Math.max(0, e.roundEndsAt - (e.clock + e.alpha * e.stepMs));
-      ctx.fillStyle = '#ffd166';
-      rr(ctx, 40, by, Math.max(10, 1000 * Math.min(1, left / win)), 10, 5);
-      ctx.fill();
-    }
   }
 
   /* ---------------------------------------------------------------- */
