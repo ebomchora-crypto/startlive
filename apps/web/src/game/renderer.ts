@@ -720,8 +720,8 @@ export class OverlayRenderer {
     if (board.length === 0) {
       ctx.fillStyle = 'rgba(255,255,255,0.5)';
       ctx.font = `600 26px ${FONT}`;
-      ctx.fillText('Comente um comando ou', 64, y + 130);
-      ctx.fillText('mande um presente!', 64, y + 168);
+      ctx.fillText('Mande um presente', 64, y + 130);
+      ctx.fillText('para aparecer aqui!', 64, y + 168);
     }
     board.forEach((b, i) => {
       const ry = y + 82 + i * rowH + rowH / 2;
@@ -782,65 +782,102 @@ export class OverlayRenderer {
     ctx.globalAlpha = 1;
   }
 
+  /** Alerta num lugar FIXO da tela: só aparece/some com fade, sem deslizar nem tremer. */
   private drawAlert(ctx: CanvasRenderingContext2D, alert: AlertItem | null, now: number): void {
     if (!alert) return;
     const age = now - alert.startedAt;
-    const inT = Math.min(1, age / 380);
-    const outT = Math.min(1, Math.max(0, (age - (alert.duration - 320)) / 320));
-    const slide = easeOutBack(inT) * (1 - outT);
-    const alpha = (inT < 1 ? inT : 1) * (1 - outT);
+    const fade = 250;
+    const alpha = Math.min(1, age / fade) * Math.min(1, Math.max(0, (alert.duration - age) / fade));
     if (alpha <= 0) return;
 
     const colors: Record<AlertItem['kind'], [string, string]> = {
-      gift: ['#ff4fd8', '#ff8a5c'],
+      gift: ['#7dffb2', '#18c99b'],
       big: ['#ffb300', '#ff3d71'],
-      follow: ['#18c99b', '#2d8cff'],
+      follow: ['#4fe3ff', '#2d8cff'],
       golden: ['#ffd23f', '#ff9f1c'],
-      effect: ['#7c4dff', '#00d4ff'],
+      effect: ['#b693ff', '#00d4ff'],
       save: ['#2d8cff', '#18c99b'],
-      bomb: ['#3a3a4f', '#ff3d71'],
-      end: ['#4a1d96', '#0b0b3b'],
+      bomb: ['#ff8fab', '#ff3d71'],
+      end: ['#c9b6ff', '#7c4dff'],
     };
     const [c1, c2] = colors[alert.kind];
+    const x = 60;
     const w = 960;
-    const h = 150;
-    const x = (W - w) / 2;
-    const y = -h + (350 + h) * slide;
+    const y = 336;
+    const h = 176;
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    const pulse = 1;
-    ctx.translate(W / 2, y + h / 2);
-    ctx.scale(pulse, pulse);
-    ctx.translate(-W / 2, -(y + h / 2));
-    const g = ctx.createLinearGradient(x, y, x + w, y);
-    g.addColorStop(0, c1);
-    g.addColorStop(1, c2);
-    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    // cartão
+    ctx.shadowColor = 'rgba(0,0,0,0.55)';
     ctx.shadowBlur = 30;
-    ctx.shadowOffsetY = 8;
-    ctx.fillStyle = g;
-    rr(ctx, x, y, w, h, 40);
+    ctx.fillStyle = 'rgba(12,7,40,0.94)';
+    rr(ctx, x, y, w, h, 36);
     ctx.fill();
     ctx.shadowColor = 'transparent';
-    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-    ctx.lineWidth = 4;
+    const border = ctx.createLinearGradient(x, y, x + w, y);
+    border.addColorStop(0, c1);
+    border.addColorStop(1, c2);
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 5;
+    rr(ctx, x, y, w, h, 36);
     ctx.stroke();
 
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'center';
-    ctx.font = `800 84px ${FONT}`;
-    ctx.fillStyle = '#fff';
+    // medalhão com a foto do presente
+    const cx = x + 100;
+    const cy = y + h / 2 - 4;
+    const halo = ctx.createRadialGradient(cx, cy, 10, cx, cy, 92);
+    halo.addColorStop(0, rgba(c1, 0.55));
+    halo.addColorStop(1, rgba(c1, 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 92, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 66, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 3;
+    ctx.stroke();
     const img = alert.image ? this.image(alert.image) : null;
-    if (img) ctx.drawImage(img, x + 28, y + h / 2 - 72, 144, 144);
-    else ctx.fillText(alert.emoji, x + 100, y + h / 2 + 4);
+    if (img) ctx.drawImage(img, cx - 54, cy - 54, 108, 108);
+    else {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `800 72px ${FONT}`;
+      ctx.fillStyle = '#fff';
+      ctx.fillText(alert.emoji, cx, cy + 4);
+    }
+
+    // textos
+    const tx = x + 200;
     ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 40px ${FONT}`;
     ctx.fillStyle = '#fff';
-    ctx.font = `900 44px ${FONT}`;
-    ctx.fillText(fit(ctx, alert.title, w - 230), x + 190, y + 56);
-    ctx.font = `600 30px ${FONT}`;
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
-    ctx.fillText(fit(ctx, alert.subtitle, w - 230), x + 190, y + 108);
+    ctx.fillText(fit(ctx, alert.title, w - 230), tx, y + 56);
+    // selo com o efeito
+    ctx.font = `800 32px ${FONT}`;
+    const label = fit(ctx, alert.subtitle, w - 270);
+    const tw = ctx.measureText(label).width + 40;
+    const pill = ctx.createLinearGradient(tx, 0, tx + tw, 0);
+    pill.addColorStop(0, c1);
+    pill.addColorStop(1, c2);
+    ctx.fillStyle = pill;
+    rr(ctx, tx, y + 88, tw, 50, 25);
+    ctx.fill();
+    ctx.fillStyle = '#10082e';
+    ctx.fillText(label, tx + 20, y + 114);
+
+    // tempo restante (barra fina na base)
+    const frac = Math.max(0, Math.min(1, 1 - age / alert.duration));
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    rr(ctx, x + 36, y + h - 18, w - 72, 6, 3);
+    ctx.fill();
+    ctx.fillStyle = border;
+    rr(ctx, x + 36, y + h - 18, Math.max(6, (w - 72) * frac), 6, 3);
+    ctx.fill();
     ctx.restore();
   }
 
