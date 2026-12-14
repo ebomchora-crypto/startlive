@@ -1,0 +1,24 @@
+{
+  "name": "startlive",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Jogo da cobrinha interativo para lives do TikTok (overlay para OBS / TikTok LIVE Studio)",
+  "workspaces": ["packages/*", "apps/*"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "concurrently -n worker,web -c magenta,cyan \"npm run dev:worker\" \"npm run dev:web\"",
+    "dev:worker": "npm run dev -w @startlive/worker",
+    "dev:web": "npm run dev -w @startlive/web",
+    "build": "npm run build:worker && npm run build:web",
+    "build:worker": "npm run build -w @startlive/worker",
+    "build:web": "npm run build -w @startlive/web",
+    "start:worker": "npm run start -w @startlive/worker",
+    "test": "vitest run",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "typescript": "^5.6.0",
+    "vitest": "^3.0.0"
+  }
+}

@@ -1,0 +1,261 @@
+import {
+  DEFAULT_SETTINGS,
+  DIRECTION_ARROW,
+  DIRECTION_LABEL,
+  MAX_LIVES,
+  SnakeEngine,
+  type Direction,
+  type FxEvent,
+  type GameSettings,
+  type LiveEvent,
+} from '@startlive/shared';
+import type { Sfx } from './sfx';
+
+export interface FeedItem {
+  id: number;
+  icon: string;
+  user: string;
+  text: string;
+  color: string;
+  at: number;
+}
+
+export type AlertKind = 'gift' | 'big' | 'follow' | 'golden' | 'effect' | 'save';
+
+export interface AlertItem {
+  id: number;
+  kind: AlertKind;
+  emoji: string;
+  title: string;
+  subtitle: string;
+  duration: number;
+  /** Preenchido quando o alerta começa a ser exibido. */
+  startedAt: number;
+}
+
+export interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  max: number;
+  size: number;
+  color: string;
+}
+
+export const FEED_MAX = 6;
+const ALERT_QUEUE_MAX = 6;
+const PARTICLE_MAX = 260;
+
+const ARROW_EMOJI: Record<Direction, string> = { up: '⬆️', down: '⬇️', left: '⬅️', right: '➡️' };
+
+/** Une o motor do jogo com o estado de interface (feed, alertas, partículas) e os sons. */
+export class GameSession {
+  engine: SnakeEngine;
+  feed: FeedItem[] = [];
+  alerts: AlertItem[] = [];
+  currentAlert: AlertItem | null = null;
+  particles: Particle[] = [];
+  /** Cresce a cada tremor de tela (game over / presente grande). */
+  shake = 0;
+  now = 0;
+  private nextId = 1;
+
+  constructor(
+    settings: GameSettings = DEFAULT_SETTINGS,
+    private sfx?: Sfx,
+  ) {
+    this.engine = new SnakeEngine({ settings });
+    this.sfx && (this.sfx.enabled = settings.sound);
+  }
+
+  applySettings(s: GameSettings): void {
+    this.engine.applySettings(s);
+    if (this.sfx) this.sfx.enabled = s.sound;
+  }
+
+  /** Recebe um evento classificado pelo worker. */
+  handleEvent(ev: LiveEvent): void {
+    const e = this.engine;
+    switch (ev.type) {
+      case 'comment': {
+        if (!ev.command) return;
+        if (e.vote(ev.user, ev.command)) {
+          this.pushFeed('🗳️', ev.user, `votou ${ARROW_EMOJI[ev.command]} ${DIRECTION_LABEL[ev.command].toLowerCase()}`, '#9be7ff');
+        }
+        return;
+      }
+      case 'gift': {
+        e.gift(ev.user, ev.tier, ev.count);
+        const qty = ev.count > 1 ? ` x${ev.count}` : '';
+        if (ev.tier === 'big') {
+          this.pushAlert({
+            kind: 'big',
+            emoji: '🎁',
+            title: `${ev.user} mandou ${ev.giftName}${qty}!`,
+            subtitle: 'Presente GRANDE — efeito especial!',
+            duration: 3200,
+          });
+          this.sfx?.play('bigGift');
+          this.shake = Math.max(this.shake, 14);
+        } else {
+          this.pushAlert({
+            kind: 'gift',
+            emoji: '🌹',
+            title: `${ev.user} mandou ${ev.giftName}${qty}`,
+            subtitle: e.settings.giftEffects ? '+1 bloco na cobra!' : 'Obrigado pelo presente!',
+            duration: 2600,
+          });
+          this.sfx?.play('gift');
+        }
+        this.pushFeed(ev.tier === 'big' ? '🔥' : '🎁', ev.user, `enviou ${ev.giftName}${qty}`, '#ffd166');
+        this.burst(this.canvasCenterX(), 330, ev.tier === 'big' ? 60 : 24, ['#ff4fd8', '#ffd166', '#4fe3ff']);
+        return;
+      }
+      case 'follow': {
+        const gained = e.follow(ev.user);
+        this.pushAlert({
+          kind: 'follow',
+          emoji: '👋',
+          title: `Bem-vindo(a), ${ev.user}!`,
+          subtitle: gained ? `Novo seguidor: +1 vida ❤️ (${e.lives}/${MAX_LIVES})` : `Novo seguidor! Vidas no máximo (${MAX_LIVES}/${MAX_LIVES})`,
+          duration: 2800,
+        });
+        this.sfx?.play('follow');
+        this.pushFeed('➕', ev.user, 'começou a seguir', '#7dffb2');
+        this.burst(this.canvasCenterX(), 330, 26, ['#7dffb2', '#4fe3ff', '#ffffff']);
+        return;
+      }
+      case 'like': {
+        e.likes(ev.count);
+        if (ev.count >= 20) this.pushFeed('❤️', ev.user, `mandou ${ev.count} likes`, '#ff8fab');
+        return;
+      }
+      case 'share':
+        this.pushFeed('🔁', ev.user, 'compartilhou a live', '#c9b6ff');
+        return;
+    }
+  }
+
+  /** Avança o jogo e a interface. `dtMs` em milissegundos. */
+  update(dtMs: number, nowMs: number): void {
+    const dt = Math.min(dtMs, 250);
+    this.now = nowMs;
+    this.engine.advance(dt);
+    for (const fx of this.engine.drainFx()) this.onFx(fx);
+    this.updateAlerts(nowMs);
+    this.updateParticles(dt);
+    this.shake = Math.max(0, this.shake - dt * 0.03);
+  }
+
+  /* ---------------------------------------------------------------- */
+
+  private onFx(fx: FxEvent): void {
+    switch (fx.type) {
+      case 'eat': {
+        const { x, y } = this.cellCenter(fx.x, fx.y);
+        this.burst(x, y, fx.golden ? 28 : 12, fx.golden ? ['#ffd23f', '#fff4b0', '#ff9f1c'] : ['#ff5d73', '#ff9aa8', '#7dffb2']);
+        this.sfx?.play(fx.golden ? 'golden' : 'eat');
+        return;
+      }
+      case 'gameover':
+        this.sfx?.play('gameover');
+        this.shake = 22;
+        return;
+      case 'restart':
+        this.sfx?.play('restart');
+        return;
+      case 'protected': {
+        const { x, y } = this.cellCenter(fx.x, fx.y);
+        this.burst(x, y, 30, fx.by === 'shield' ? ['#4fe3ff', '#ffffff'] : ['#ff5d73', '#ffb3c0']);
+        this.pushAlert({
+          kind: 'save',
+          emoji: fx.by === 'shield' ? '🛡️' : '❤️',
+          title: fx.by === 'shield' ? 'O escudo salvou a cobra!' : 'Uma vida extra foi usada!',
+          subtitle: fx.by === 'shield' ? 'Bateu e sobreviveu' : `Vidas restantes: ${this.engine.lives}`,
+          duration: 2200,
+        });
+        this.sfx?.play('protected');
+        return;
+      }
+      case 'effect': {
+        const info = {
+          speed: { emoji: '⚡', title: 'TURBO por 10 segundos!', subtitle: 'A cobra ficou mais rápida' },
+          shield: { emoji: '🛡️', title: 'ESCUDO ativado!', subtitle: 'Salva de uma batida' },
+          apples: { emoji: '🍎', title: 'CHUVA DE MAÇÃS!', subtitle: 'Muitas maçãs no tabuleiro' },
+        }[fx.effect];
+        this.pushAlert({ kind: 'effect', ...info, duration: 2600 });
+        return;
+      }
+      case 'golden-spawn':
+        this.pushAlert({
+          kind: 'golden',
+          emoji: '⭐',
+          title: 'Maçã dourada apareceu!',
+          subtitle: 'Vale 5 pontos — 100 likes!',
+          duration: 2400,
+        });
+        this.sfx?.play('golden');
+        return;
+      default:
+        return;
+    }
+  }
+
+  private pushFeed(icon: string, user: string, text: string, color: string): void {
+    this.feed.push({ id: this.nextId++, icon, user, text, color, at: this.now });
+    if (this.feed.length > FEED_MAX) this.feed.shift();
+  }
+
+  private pushAlert(a: Omit<AlertItem, 'id' | 'startedAt'>): void {
+    this.alerts.push({ ...a, id: this.nextId++, startedAt: 0 });
+    // Fila muito grande (rajada de presentes): descarta os mais antigos para não atrasar a live.
+    while (this.alerts.length > ALERT_QUEUE_MAX) this.alerts.shift();
+  }
+
+  private updateAlerts(now: number): void {
+    const cur = this.currentAlert;
+    if (cur && now - cur.startedAt >= cur.duration) this.currentAlert = null;
+    if (!this.currentAlert && this.alerts.length > 0) {
+      const next = this.alerts.shift()!;
+      next.startedAt = now;
+      this.currentAlert = next;
+    }
+  }
+
+  /** Posição (em pixels do canvas) do centro de uma célula; usa o layout do renderizador. */
+  cellCenter: (x: number, y: number) => { x: number; y: number } = (x, y) => ({ x, y });
+  canvasCenterX = (): number => 540;
+
+  burst(x: number, y: number, n: number, colors: string[]): void {
+    for (let i = 0; i < n; i++) {
+      if (this.particles.length >= PARTICLE_MAX) this.particles.shift();
+      const ang = Math.random() * Math.PI * 2;
+      const sp = 120 + Math.random() * 360;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * sp,
+        vy: Math.sin(ang) * sp - 80,
+        life: 0,
+        max: 500 + Math.random() * 500,
+        size: 5 + Math.random() * 8,
+        color: colors[i % colors.length]!,
+      });
+    }
+  }
+
+  private updateParticles(dt: number): void {
+    const s = dt / 1000;
+    for (const p of this.particles) {
+      p.life += dt;
+      p.vy += 700 * s;
+      p.x += p.vx * s;
+      p.y += p.vy * s;
+    }
+    this.particles = this.particles.filter((p) => p.life < p.max);
+  }
+}
+
+export { DIRECTION_ARROW };

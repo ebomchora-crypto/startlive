@@ -1,0 +1,170 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { WebSocket } from 'ws';
+import { DEFAULT_SETTINGS, type ClientMessage, type RawLiveEvent, type ServerMessage } from '@startlive/shared';
+import { deriveOverlayToken } from './auth';
+import { createPipeline } from './pipeline';
+import { startServer, type RunningServer } from './server';
+import { nextBackoff, normalizeUsername, type LiveSource, type LiveSourceHandlers } from './tiktok/connector';
+
+const ADMIN = 'token-de-admin-para-testes-123456';
+
+describe('pipeline', () => {
+  const make = () => createPipeline(() => DEFAULT_SETTINGS);
+
+  it('classifica comandos e ignora comentários repetidos em rajada', () => {
+    const p = make();
+    const ev = p.process({ type: 'comment', user: '@Ana', text: 'CIMA' });
+    expect(ev).toMatchObject({ type: 'comment', user: 'Ana', command: 'up' });
+    expect(p.process({ type: 'comment', user: 'Ana', text: 'cima' })).toBeNull();
+  });
+
+  it('limita comandos por usuário por segundo', () => {
+    const p = make();
+    const results = ['cima', 'baixo', 'esquerda', 'direita'].map((text) =>
+      p.process({ type: 'comment', user: 'spammer', text }),
+    );
+    expect(results.filter(Boolean).length).toBe(2);
+  });
+
+  it('classifica presente pequeno e grande pelo valor em moedas', () => {
+    const p = make();
+    expect(p.process({ type: 'gift', user: 'a', giftName: 'Rose', coins: 1, count: 1 })).toMatchObject({ tier: 'small' });
+    expect(p.process({ type: 'gift', user: 'a', giftName: 'Lion', coins: 29999, count: 1 })).toMatchObject({ tier: 'big' });
+  });
+
+  it('só conta o primeiro follow de cada usuário', () => {
+    const p = make();
+    expect(p.process({ type: 'follow', user: 'zeca' })).not.toBeNull();
+    expect(p.process({ type: 'follow', user: 'ZECA' })).toBeNull();
+  });
+});
+
+describe('connector helpers', () => {
+  it('normaliza @ e links', () => {
+    expect(normalizeUsername('@meu.canal')).toBe('meu.canal');
+    expect(normalizeUsername('https://www.tiktok.com/@meu.canal/live')).toBe('meu.canal');
+    expect(normalizeUsername('  canal_x  ')).toBe('canal_x');
+  });
+
+  it('espera progressiva cresce e respeita o máximo', () => {
+    const r = () => 0.5; // sem variação (fator 1.0)
+    expect(nextBackoff(0, 3000, 60000, r)).toBe(3000);
+    expect(nextBackoff(1, 3000, 60000, r)).toBe(6000);
+    expect(nextBackoff(2, 3000, 60000, r)).toBe(12000);
+    expect(nextBackoff(10, 3000, 60000, r)).toBe(60000);
+  });
+});
+
+describe('servidor WebSocket', () => {
+  let server: RunningServer | null = null;
+  afterEach(async () => {
+    await server?.close();
+    server = null;
+  });
+
+  function fakeSource() {
+    const calls: string[] = [];
+    let handlers!: LiveSourceHandlers;
+    const create = (h: LiveSourceHandlers): LiveSource => {
+      handlers = h;
+      return {
+        start: (u) => {
+          calls.push(`start:${u}`);
+          h.onStatus({ state: 'live', username: u });
+        },
+        stop: () => {
+          calls.push('stop');
+          h.onStatus({ state: 'disconnected', username: null });
+        },
+      };
+    };
+    return { create, calls, emit: (e: RawLiveEvent) => handlers.onEvent(e) };
+  }
+
+  function open(port: number, role: string, token: string) {
+    return new Promise<{ ws: WebSocket; msgs: ServerMessage[] }>((resolve, reject) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?role=${role}&token=${encodeURIComponent(token)}`);
+      const msgs: ServerMessage[] = [];
+      ws.on('message', (d) => msgs.push(JSON.parse(d.toString())));
+      ws.once('open', () => resolve({ ws, msgs }));
+      ws.once('error', reject);
+      ws.once('unexpected-response', (_req, res) => reject(new Error(`HTTP ${res.statusCode}`)));
+    });
+  }
+  const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+
+  it('rejeita token inválido e aceita o token derivado da overlay', async () => {
+    const src = fakeSource();
+    server = await startServer({ port: 0, adminToken: ADMIN, initialSettings: DEFAULT_SETTINGS, createSource: src.create });
+    await expect(open(server.port, 'admin', 'errado')).rejects.toThrow('401');
+    await expect(open(server.port, 'overlay', ADMIN)).rejects.toThrow('401'); // overlay não aceita o token do admin
+    const overlay = await open(server.port, 'overlay', deriveOverlayToken(ADMIN));
+    await wait();
+    expect(overlay.msgs[0]).toMatchObject({ type: 'hello', role: 'overlay' });
+    expect((overlay.msgs[0] as any).overlayToken).toBeUndefined();
+    overlay.ws.close();
+  });
+
+  it('simulador → overlay: comando chega, comentário comum só chega ao admin', async () => {
+    const src = fakeSource();
+    server = await startServer({ port: 0, adminToken: ADMIN, initialSettings: DEFAULT_SETTINGS, createSource: src.create });
+    const admin = await open(server.port, 'admin', ADMIN);
+    const overlay = await open(server.port, 'overlay', deriveOverlayToken(ADMIN));
+    const send = (m: ClientMessage) => admin.ws.send(JSON.stringify(m));
+
+    send({ type: 'simulate', event: { type: 'comment', user: 'ana', text: 'cima' } });
+    send({ type: 'simulate', event: { type: 'comment', user: 'bia', text: 'bom jogo!' } });
+    send({ type: 'simulate', event: { type: 'gift', user: 'caio', giftName: 'Rose', coins: 1, count: 1 } });
+    await wait();
+
+    const overlayEvents = overlay.msgs.filter((m) => m.type === 'event').map((m: any) => m.event);
+    expect(overlayEvents).toHaveLength(2);
+    expect(overlayEvents[0]).toMatchObject({ type: 'comment', command: 'up' });
+    expect(overlayEvents[1]).toMatchObject({ type: 'gift', tier: 'small' });
+    const adminEvents = admin.msgs.filter((m) => m.type === 'event');
+    expect(adminEvents).toHaveLength(3);
+    admin.ws.close();
+    overlay.ws.close();
+  });
+
+  it('overlay não consegue controlar o worker; admin conecta/desconecta e muda configurações', async () => {
+    const src = fakeSource();
+    let saved: any = null;
+    server = await startServer({
+      port: 0,
+      adminToken: ADMIN,
+      initialSettings: DEFAULT_SETTINGS,
+      createSource: src.create,
+      saveSettings: (s) => (saved = s),
+    });
+    const admin = await open(server.port, 'admin', ADMIN);
+    const overlay = await open(server.port, 'overlay', deriveOverlayToken(ADMIN));
+
+    overlay.ws.send(JSON.stringify({ type: 'connect', username: 'hacker' }));
+    await wait();
+    expect(src.calls).toEqual([]);
+
+    admin.ws.send(JSON.stringify({ type: 'connect', username: 'meucanal' }));
+    admin.ws.send(JSON.stringify({ type: 'settings', settings: { ...DEFAULT_SETTINGS, speed: 9999, voteWindowMs: 2000 } }));
+    await wait();
+    expect(src.calls).toEqual(['start:meucanal']);
+    expect(saved).toMatchObject({ speed: 14, voteWindowMs: 2000 }); // valores são sanitizados
+    expect(overlay.msgs.some((m) => m.type === 'status' && m.status.state === 'live')).toBe(true);
+    expect(overlay.msgs.some((m) => m.type === 'settings' && m.settings.voteWindowMs === 2000)).toBe(true);
+
+    admin.ws.send(JSON.stringify({ type: 'disconnect' }));
+    await wait();
+    expect(src.calls).toEqual(['start:meucanal', 'stop']);
+    admin.ws.close();
+    overlay.ws.close();
+  });
+});
+
+describe('mensagens de erro do conector', () => {
+  it('traduz erros comuns e mantém só a primeira linha dos desconhecidos', async () => {
+    const { describeError } = await import('./tiktok/connector');
+    expect(describeError({ name: 'UserOfflineError', message: 'x' })).toMatch(/não está ao vivo/);
+    expect(describeError(new Error('[fetchRoomIdRoute] Failed to retrieve Room ID from all sources.\n 1. ...'))).toMatch(/Não encontrei a live/);
+    expect(describeError(new Error('algo estranho\nsegunda linha'))).toBe('algo estranho');
+  });
+});

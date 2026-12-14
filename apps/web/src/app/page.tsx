@@ -1,0 +1,354 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BOARD_PRESETS,
+  DEFAULT_SETTINGS,
+  SETTINGS_LIMITS,
+  sanitizeSettings,
+  type BigGiftEffect,
+  type BoardSize,
+  type GameSettings,
+  type LiveEvent,
+  type RawLiveEvent,
+  type ServerMessage,
+  type StatusInfo,
+} from '@startlive/shared';
+import { fakeChat, fakeUser, pick } from '@/lib/fake';
+import { DEFAULT_WORKER_URL, loadPanel, savePanel } from '@/lib/storage';
+import { WorkerClient } from '@/lib/ws-client';
+
+type LinkState = 'idle' | 'connecting' | 'open' | 'failed';
+
+interface LogLine {
+  id: number;
+  text: string;
+  ignored?: boolean;
+}
+
+const STATE_LABEL: Record<StatusInfo['state'], string> = {
+  disconnected: 'Desconectado',
+  connecting: 'Conectando',
+  live: 'Ao vivo',
+  error: 'Erro',
+};
+
+function describeEvent(e: LiveEvent): string {
+  switch (e.type) {
+    case 'comment':
+      return e.command ? `💬 ${e.user}: ${e.text}  → voto ${e.command}` : `💬 ${e.user}: ${e.text}  (não é comando, ignorado no jogo)`;
+    case 'gift':
+      return `🎁 ${e.user} mandou ${e.giftName} x${e.count} (${e.coins} moedas, ${e.tier === 'big' ? 'GRANDE' : 'pequeno'})`;
+    case 'follow':
+      return `➕ ${e.user} seguiu`;
+    case 'like':
+      return `❤️ ${e.user} mandou ${e.count} likes`;
+    case 'share':
+      return `🔁 ${e.user} compartilhou`;
+  }
+}
+
+export default function PanelPage() {
+  const [ready, setReady] = useState(false);
+  const [workerUrl, setWorkerUrl] = useState(DEFAULT_WORKER_URL);
+  const [adminToken, setAdminToken] = useState('');
+  const [username, setUsername] = useState('');
+  const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
+  const [link, setLink] = useState<LinkState>('idle');
+  const [status, setStatus] = useState<StatusInfo>({ state: 'disconnected', username: null });
+  const [overlayToken, setOverlayToken] = useState<string | null>(null);
+  const [log, setLog] = useState<LogLine[]>([]);
+  const [copied, setCopied] = useState(false);
+  const [origin, setOrigin] = useState('');
+
+  const clientRef = useRef<WorkerClient | null>(null);
+  const localSettingsRef = useRef<GameSettings | null>(null);
+  const logId = useRef(0);
+  const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /* ----- carrega o que foi salvo neste navegador (e aceita ?admin=TOKEN&worker=URL) ----- */
+  useEffect(() => {
+    const saved = loadPanel();
+    const q = new URLSearchParams(window.location.search);
+    const qAdmin = q.get('admin');
+    const qWorker = q.get('worker');
+    if (qAdmin || qWorker) {
+      // O token vai para o localStorage e sai da barra de endereço.
+      if (qAdmin) saved.adminToken = qAdmin;
+      if (qWorker) saved.workerUrl = qWorker;
+      savePanel({ adminToken: saved.adminToken, workerUrl: saved.workerUrl });
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+    setWorkerUrl(saved.workerUrl);
+    setAdminToken(saved.adminToken);
+    setUsername(saved.username);
+    if (saved.settings) {
+      setSettings(saved.settings);
+      localSettingsRef.current = saved.settings;
+    }
+    setOrigin(window.location.origin);
+    setReady(true);
+  }, []);
+
+  /* ----- conexão com o worker ----- */
+  const addLog = useCallback((text: string, ignored = false) => {
+    setLog((prev) => [{ id: ++logId.current, text, ignored }, ...prev].slice(0, 40));
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    clientRef.current?.close();
+    clientRef.current = null;
+    setOverlayToken(null);
+    if (!adminToken.trim() || !workerUrl.trim()) {
+      setLink('idle');
+      return;
+    }
+    setLink('connecting');
+    const client = new WorkerClient({
+      url: workerUrl,
+      role: 'admin',
+      token: adminToken.trim(),
+      onOpen: () => setLink('open'),
+      onClose: ({ everOpened }) => setLink(everOpened ? 'connecting' : 'failed'),
+      onMessage: (msg: ServerMessage) => {
+        if (msg.type === 'hello') {
+          setStatus(msg.status);
+          if (msg.overlayToken) setOverlayToken(msg.overlayToken);
+          // Se este navegador tem configurações salvas, elas valem (o worker na nuvem pode ter reiniciado).
+          const local = localSettingsRef.current;
+          if (local) client.send({ type: 'settings', settings: local });
+          else setSettings(msg.settings);
+        } else if (msg.type === 'status') {
+          setStatus(msg.status);
+        } else if (msg.type === 'settings') {
+          setSettings(msg.settings);
+        } else if (msg.type === 'event') {
+          addLog(describeEvent(msg.event), msg.event.type === 'comment' && !msg.event.command);
+        }
+      },
+    });
+    clientRef.current = client;
+    client.connect();
+    return () => client.close();
+  }, [ready, workerUrl, adminToken, addLog]);
+
+  /* ----- ações ----- */
+  const updateSettings = (patch: Partial<GameSettings>) => {
+    const next = sanitizeSettings({ ...settings, ...patch });
+    setSettings(next);
+    localSettingsRef.current = next;
+    savePanel({ settings: next });
+    if (pushTimer.current) clearTimeout(pushTimer.current);
+    pushTimer.current = setTimeout(() => clientRef.current?.send({ type: 'settings', settings: next }), 150);
+  };
+
+  const sim = (event: RawLiveEvent) => {
+    if (!clientRef.current?.send({ type: 'simulate', event })) addLog('⚠ Sem conexão com o worker.', true);
+  };
+
+  const isLiveActive = status.state !== 'disconnected';
+  const toggleConnect = () => {
+    if (isLiveActive) {
+      clientRef.current?.send({ type: 'disconnect' });
+    } else {
+      const u = username.trim();
+      if (!u) return;
+      savePanel({ username: u });
+      clientRef.current?.send({ type: 'connect', username: u });
+    }
+  };
+
+  const overlayUrl = useMemo(() => {
+    if (!overlayToken || !origin) return '';
+    const ws = encodeURIComponent(workerUrl.trim().replace(/\/+$/, ''));
+    return `${origin}/overlay?ws=${ws}&token=${overlayToken}`;
+  }, [overlayToken, origin, workerUrl]);
+
+  const copy = async () => {
+    if (!overlayUrl) return;
+    try {
+      await navigator.clipboard.writeText(overlayUrl);
+    } catch {
+      const el = document.getElementById('overlay-url') as HTMLInputElement | null;
+      el?.select();
+      document.execCommand('copy');
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const linkReady = link === 'open';
+  const sec = settings.voteWindowMs / 1000;
+
+  if (!ready) return null;
+
+  return (
+    <main className="panel">
+      <h1>🐍 StartLive — Cobrinha interativa</h1>
+      <p className="sub">Painel de controle da sua live. Os espectadores comandam a cobra pelos comentários e presentes.</p>
+
+      <div className="grid">
+        <div className="col">
+          {/* ---------------- Conexão ---------------- */}
+          <section className="card">
+            <h2>1 · Conexão com a live</h2>
+
+            <div className="field">
+              <label htmlFor="worker">URL do worker</label>
+              <input id="worker" type="text" value={workerUrl} onChange={(e) => { setWorkerUrl(e.target.value); savePanel({ workerUrl: e.target.value }); }} placeholder="ws://localhost:8787" />
+            </div>
+            <div className="field">
+              <label htmlFor="admin">Token de admin (ADMIN_TOKEN do worker)</label>
+              <input id="admin" type="password" autoComplete="off" value={adminToken} onChange={(e) => { setAdminToken(e.target.value); savePanel({ adminToken: e.target.value }); }} placeholder="cole aqui o token do worker" />
+              <p className="hint">Fica salvo só neste navegador. Nunca peça nem use a senha do TikTok: a conexão é feita só pelo @.</p>
+            </div>
+            <div className="row" style={{ marginBottom: 6 }}>
+              <span className={`badge ${linkReady ? 'live' : link === 'connecting' ? 'connecting' : link === 'failed' ? 'error' : ''}`}>
+                <span className="dot" /> Worker: {linkReady ? 'conectado' : link === 'connecting' ? 'conectando…' : link === 'failed' ? 'falhou' : 'sem token'}
+              </span>
+            </div>
+            {link === 'failed' && <p className="msg err">Não consegui falar com o worker. Confira se ele está rodando, a URL e o token.</p>}
+
+            <hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '16px 0' }} />
+
+            <div className="field">
+              <label htmlFor="user">@ do TikTok</label>
+              <input id="user" type="text" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="@seu_usuario" disabled={isLiveActive} onKeyDown={(e) => e.key === 'Enter' && linkReady && toggleConnect()} />
+            </div>
+            <div className="row">
+              <button className={isLiveActive ? 'danger' : ''} onClick={toggleConnect} disabled={!linkReady || (!isLiveActive && !username.trim())}>
+                {isLiveActive ? 'Desconectar da live' : 'Conectar à live'}
+              </button>
+              <span className={`badge ${status.state === 'live' ? 'live' : status.state}`}>
+                <span className="dot" /> {STATE_LABEL[status.state]}
+                {status.username ? ` · @${status.username}` : ''}
+              </span>
+            </div>
+            {status.message && status.state !== 'disconnected' && (
+              <p className={`msg ${status.state === 'error' ? 'err' : ''}`}>
+                {status.message}
+                {status.retryInSec !== undefined && status.state === 'error' ? ` Nova tentativa em ${status.retryInSec}s.` : ''}
+              </p>
+            )}
+          </section>
+
+          {/* ---------------- Link ---------------- */}
+          <section className="card">
+            <h2>2 · Link da overlay (OBS / TikTok LIVE Studio)</h2>
+            <div className="linkbox">
+              <input id="overlay-url" type="text" readOnly value={overlayUrl || 'Conecte ao worker para gerar o link…'} onFocus={(e) => e.currentTarget.select()} />
+              <button onClick={copy} disabled={!overlayUrl}>{copied ? 'Copiado ✓' : 'Copiar'}</button>
+              {overlayUrl && (
+                <a href={overlayUrl} target="_blank" rel="noreferrer"><button className="ghost" type="button">Abrir</button></a>
+              )}
+            </div>
+            <p className="hint">
+              O link contém um token secreto: só quem tem o link consegue <b>assistir</b> o jogo, e ele nunca consegue controlar o worker. Não compartilhe em público.
+              No OBS: Fonte → Navegador, largura 1080, altura 1920.
+            </p>
+          </section>
+
+          {/* ---------------- Configurações ---------------- */}
+          <section className="card">
+            <h2>3 · Configurações do jogo</h2>
+
+            <div className="field">
+              <div className="slider-head"><label>Velocidade da cobra</label><span className="val">{settings.speed} passos/s</span></div>
+              <input type="range" min={SETTINGS_LIMITS.speed.min} max={SETTINGS_LIMITS.speed.max} step={1} value={settings.speed} onChange={(e) => updateSettings({ speed: Number(e.target.value) })} />
+            </div>
+
+            <div className="field">
+              <label htmlFor="board">Tamanho do tabuleiro</label>
+              <select id="board" value={settings.board} onChange={(e) => updateSettings({ board: e.target.value as BoardSize })}>
+                {(Object.keys(BOARD_PRESETS) as BoardSize[]).map((k) => (
+                  <option key={k} value={k}>{BOARD_PRESETS[k].label}</option>
+                ))}
+              </select>
+              <p className="hint">Trocar o tamanho reinicia a rodada atual.</p>
+            </div>
+
+            <div className="field">
+              <div className="slider-head"><label>Tempo de votação dos comandos</label><span className="val">{sec.toFixed(1)} s</span></div>
+              <input type="range" min={SETTINGS_LIMITS.voteWindowMs.min} max={SETTINGS_LIMITS.voteWindowMs.max} step={100} value={settings.voteWindowMs} onChange={(e) => updateSettings({ voteWindowMs: Number(e.target.value) })} />
+              <p className="hint">A direção mais votada nesse tempo vence. Cada pessoa vale 1 voto por votação.</p>
+            </div>
+
+            <label className="toggle"><span>🔊 Sons</span><input type="checkbox" checked={settings.sound} onChange={(e) => updateSettings({ sound: e.target.checked })} /></label>
+            <label className="toggle"><span>🎁 Efeitos de presente no jogo<br /><span className="hint">Desligado: presentes só geram alerta e ranking.</span></span><input type="checkbox" checked={settings.giftEffects} onChange={(e) => updateSettings({ giftEffects: e.target.checked })} /></label>
+
+            <div className="field" style={{ marginTop: 14 }}>
+              <label htmlFor="bigfx">Efeito do presente grande</label>
+              <select id="bigfx" value={settings.bigGiftEffect} onChange={(e) => updateSettings({ bigGiftEffect: e.target.value as BigGiftEffect })} disabled={!settings.giftEffects}>
+                <option value="random">Aleatório</option>
+                <option value="speed">⚡ Turbo por 10 segundos</option>
+                <option value="shield">🛡️ Escudo (salva de uma batida)</option>
+                <option value="apples">🍎 Chuva de maçãs</option>
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor="bigmin">Presente é “grande” a partir de (moedas)</label>
+              <input id="bigmin" type="number" min={SETTINGS_LIMITS.bigGiftMinCoins.min} max={SETTINGS_LIMITS.bigGiftMinCoins.max} value={settings.bigGiftMinCoins} onChange={(e) => updateSettings({ bigGiftMinCoins: Number(e.target.value) })} />
+              <p className="hint">Rosa vale 1 moeda. Vale o total (moedas × quantidade).</p>
+            </div>
+          </section>
+        </div>
+
+        <div className="col">
+          {/* ---------------- Preview ---------------- */}
+          <section className="card">
+            <h2>Pré-visualização</h2>
+            {overlayUrl ? (
+              <div className="preview-wrap"><iframe title="Pré-visualização da overlay" src={`${overlayUrl}&mute=1`} /></div>
+            ) : (
+              <p className="msg">Conecte ao worker para ver a overlay aqui.</p>
+            )}
+          </section>
+
+          {/* ---------------- Simulador ---------------- */}
+          <section className="card">
+            <h2>Simulador de eventos</h2>
+            <p className="hint" style={{ marginBottom: 10 }}>Teste tudo sem estar ao vivo. Cada clique usa um nome de usuário falso.</p>
+            <div className="simgrid">
+              <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'comment', user: fakeUser(), text: 'cima' })}>⬆️ cima</button>
+              <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'comment', user: fakeUser(), text: 'baixo' })}>⬇️ baixo</button>
+              <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'comment', user: fakeUser(), text: 'esquerda' })}>⬅️ esq.</button>
+              <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'comment', user: fakeUser(), text: 'direita' })}>➡️ dir.</button>
+            </div>
+            <div className="simgrid two" style={{ marginTop: 8 }}>
+              <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'gift', user: fakeUser(), giftName: 'Rose', coins: 1, count: 1 })}>🌹 Presente rosa</button>
+              <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'gift', user: fakeUser(), giftName: 'Leão', coins: 29999, count: 1 })}>🦁 Presente grande</button>
+              <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'follow', user: `${fakeUser()}_${Math.floor(Math.random() * 900 + 100)}` })}>➕ Novo seguidor</button>
+              <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'like', user: fakeUser(), count: 100 })}>❤️ Rajada de likes (100)</button>
+              <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'comment', user: fakeUser(), text: fakeChat() })}>💬 Comentário aleatório</button>
+              <button className="sim" disabled={!linkReady} onClick={() => sim({ type: 'share', user: fakeUser() })}>🔁 Compartilhamento</button>
+            </div>
+            <div className="row" style={{ marginTop: 8 }}>
+              <button
+                className="sim"
+                disabled={!linkReady}
+                onClick={() => {
+                  const dir = pick(['cima', 'baixo', 'esquerda', 'direita']);
+                  for (let i = 0; i < 8; i++) setTimeout(() => sim({ type: 'comment', user: `${fakeUser()}${i}`, text: pick([dir, dir, dir, 'w', 'a', 's', 'd']) }), i * 60);
+                }}
+              >
+                🗳️ Enxame de 8 votos
+              </button>
+            </div>
+          </section>
+
+          {/* ---------------- Log ---------------- */}
+          <section className="card">
+            <h2>Eventos recebidos</h2>
+            <div className="log">
+              {log.length === 0 && <span className="ign">Nenhum evento ainda.</span>}
+              {log.map((l) => (
+                <div key={l.id} className={l.ignored ? 'ign' : ''}>{l.text}</div>
+              ))}
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  );
+}

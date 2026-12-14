@@ -1,0 +1,725 @@
+import { DIRECTIONS, DIRECTION_ARROW, DIRECTION_LABEL, MAX_LIVES, LIKES_PER_GOLDEN, type Direction } from '@startlive/shared';
+import type { AlertItem, GameSession } from './session';
+
+export const W = 1080;
+export const H = 1920;
+
+const FONT = '"Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+
+const DIR_COLOR: Record<Direction, string> = {
+  up: '#4fe3ff',
+  down: '#ff8fab',
+  left: '#ffd166',
+  right: '#7dffb2',
+};
+
+const BOARD_AREA = { x: 40, y: 318, w: 1000, h: 1072 };
+const VOTE_Y = 1430;
+const PANEL_Y = 1582;
+
+function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+
+function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
+  if (ctx.measureText(text).width <= maxW) return text;
+  let t = text;
+  while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+  return t + '…';
+}
+
+function easeOutBack(t: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+}
+
+function fmtTime(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+export interface RenderInfo {
+  /** Texto de aviso (ex.: desconectado do worker). */
+  warning?: string | null;
+}
+
+export class OverlayRenderer {
+  private bg: HTMLCanvasElement;
+  private boardLayer: HTMLCanvasElement | null = null;
+  private boardKey = '';
+  private cell = 0;
+  private bx = 0;
+  private by = 0;
+
+  constructor(private canvas: HTMLCanvasElement) {
+    canvas.width = W;
+    canvas.height = H;
+    this.bg = this.makeBackground();
+  }
+
+  /** Posição do canvas de uma célula do tabuleiro (para partículas). */
+  cellCenter = (x: number, y: number) => ({
+    x: this.bx + (x + 0.5) * this.cell,
+    y: this.by + (y + 0.5) * this.cell,
+  });
+
+  /* ---------------------------------------------------------------- */
+
+  render(s: GameSession, info: RenderInfo = {}): void {
+    const ctx = this.canvas.getContext('2d');
+    if (!ctx) return;
+    const e = s.engine;
+    this.layout(e.cols, e.rows);
+    s.cellCenter = this.cellCenter;
+
+    ctx.save();
+    ctx.drawImage(this.bg, 0, 0);
+
+    if (s.shake > 0.5) ctx.translate((Math.random() - 0.5) * s.shake, (Math.random() - 0.5) * s.shake);
+
+    this.drawHeader(ctx, s);
+    this.drawStatusRow(ctx, s);
+    this.drawBoard(ctx, s);
+    this.drawVotes(ctx, s);
+    this.drawPanels(ctx, s);
+    this.drawParticles(ctx, s);
+    this.drawAlert(ctx, s.currentAlert, s.now);
+    ctx.restore();
+
+    if (info.warning) this.drawWarning(ctx, info.warning);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Camadas estáticas                                                   */
+  /* ---------------------------------------------------------------- */
+
+  private makeBackground(): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const g = c.getContext('2d')!;
+    const grad = g.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, '#2a0f55');
+    grad.addColorStop(0.5, '#10204f');
+    grad.addColorStop(1, '#07122e');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, W, H);
+    // brilhos suaves
+    for (const [x, y, r, col] of [
+      [140, 160, 520, 'rgba(255,79,216,0.18)'],
+      [960, 900, 560, 'rgba(79,227,255,0.14)'],
+      [300, 1750, 540, 'rgba(125,255,178,0.10)'],
+    ] as const) {
+      const rg = g.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, col);
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = rg;
+      g.fillRect(0, 0, W, H);
+    }
+    g.fillStyle = 'rgba(255,255,255,0.05)';
+    for (let y = 20; y < H; y += 48) for (let x = 20; x < W; x += 48) g.fillRect(x, y, 3, 3);
+    return c;
+  }
+
+  private layout(cols: number, rows: number): void {
+    const key = `${cols}x${rows}`;
+    if (key === this.boardKey && this.boardLayer) return;
+    this.boardKey = key;
+    this.cell = Math.floor(Math.min(BOARD_AREA.w / cols, BOARD_AREA.h / rows));
+    const bw = this.cell * cols;
+    const bh = this.cell * rows;
+    this.bx = BOARD_AREA.x + Math.floor((BOARD_AREA.w - bw) / 2);
+    this.by = BOARD_AREA.y + Math.floor((BOARD_AREA.h - bh) / 2);
+
+    const pad = 18;
+    const c = document.createElement('canvas');
+    c.width = bw + pad * 2;
+    c.height = bh + pad * 2;
+    const g = c.getContext('2d')!;
+    // moldura
+    const fg = g.createLinearGradient(0, 0, c.width, c.height);
+    fg.addColorStop(0, '#ff4fd8');
+    fg.addColorStop(1, '#4fe3ff');
+    g.fillStyle = fg;
+    rr(g, 0, 0, c.width, c.height, 34);
+    g.fill();
+    g.fillStyle = '#150d3a';
+    rr(g, 6, 6, c.width - 12, c.height - 12, 30);
+    g.fill();
+    // tabuleiro xadrez
+    g.save();
+    rr(g, pad, pad, bw, bh, 18);
+    g.clip();
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        g.fillStyle = (x + y) % 2 === 0 ? '#1d1450' : '#241a5e';
+        g.fillRect(pad + x * this.cell, pad + y * this.cell, this.cell, this.cell);
+      }
+    }
+    g.restore();
+    this.boardLayer = c;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Cabeçalho                                                           */
+  /* ---------------------------------------------------------------- */
+
+  private drawHeader(ctx: CanvasRenderingContext2D, s: GameSession): void {
+    const e = s.engine;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 58px ${FONT}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = 'rgba(255,79,216,0.8)';
+    ctx.shadowBlur = 18;
+    ctx.fillText('🐍 COBRINHA DA LIVE', W / 2, 64);
+    ctx.shadowBlur = 0;
+    ctx.font = `600 27px ${FONT}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.78)';
+    ctx.fillText('Comente: CIMA · BAIXO · ESQUERDA · DIREITA  (ou ↑ ↓ ← → / W A S D)', W / 2, 112);
+
+    const cards: [string, string, string][] = [
+      ['PONTOS', String(e.score), '#ffd166'],
+      ['TAMANHO', String(e.size), '#7dffb2'],
+      ['RECORDE', String(e.record), '#ff8fab'],
+      ['TEMPO', fmtTime(e.roundTime), '#4fe3ff'],
+    ];
+    const cw = 235;
+    const gap = 20;
+    cards.forEach(([label, value, color], i) => {
+      const x = 40 + i * (cw + gap);
+      const y = 142;
+      ctx.fillStyle = 'rgba(10,6,38,0.72)';
+      rr(ctx, x, y, cw, 118, 24);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.font = `700 22px ${FONT}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.fillText(label, x + cw / 2, y + 30);
+      ctx.font = `800 58px ${FONT}`;
+      ctx.fillStyle = color;
+      ctx.fillText(value, x + cw / 2, y + 79);
+    });
+  }
+
+  private drawStatusRow(ctx: CanvasRenderingContext2D, s: GameSession): void {
+    const e = s.engine;
+    const y = 280;
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 26px ${FONT}`;
+    ctx.textAlign = 'left';
+    let hearts = '';
+    for (let i = 0; i < MAX_LIVES; i++) hearts += i < e.lives ? '❤️' : '🖤';
+    ctx.fillStyle = '#fff';
+    ctx.fillText(hearts, 48, y);
+
+    ctx.textAlign = 'center';
+    const mid: string[] = [];
+    if (e.shieldLeft > 0) mid.push(`🛡️ ${Math.ceil(e.shieldLeft / 1000)}s`);
+    if (e.speedLeft > 0) mid.push(`⚡ ${Math.ceil(e.speedLeft / 1000)}s`);
+    if (mid.length) {
+      ctx.fillStyle = '#4fe3ff';
+      ctx.fillText(mid.join('   '), W / 2, y);
+    }
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffd166';
+    ctx.fillText(`⭐ dourada em ${e.likesToGolden} likes`, W - 48, y);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Tabuleiro                                                           */
+  /* ---------------------------------------------------------------- */
+
+  private drawBoard(ctx: CanvasRenderingContext2D, s: GameSession): void {
+    const e = s.engine;
+    const pad = 18;
+    if (this.boardLayer) ctx.drawImage(this.boardLayer, this.bx - pad, this.by - pad);
+
+    const cell = this.cell;
+    const t = s.now / 1000;
+
+    // maçãs
+    for (const a of e.apples) {
+      const cx = this.bx + (a.x + 0.5) * cell;
+      const cy = this.by + (a.y + 0.5) * cell;
+      if (a.kind === 'golden') this.drawGolden(ctx, cx, cy, cell, t);
+      else this.drawApple(ctx, cx, cy, cell, t);
+    }
+
+    this.drawSnake(ctx, s);
+
+    if (e.phase === 'gameover') this.drawGameOver(ctx, s);
+    else if (e.readyLeft > 0) this.drawReady(ctx, s);
+  }
+
+  private drawApple(ctx: CanvasRenderingContext2D, cx: number, cy: number, cell: number, t: number): void {
+    const pulse = 1 + Math.sin(t * 5 + cx) * 0.05;
+    const r = cell * 0.36 * pulse;
+    const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r);
+    g.addColorStop(0, '#ff9aa8');
+    g.addColorStop(1, '#ff2d55');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy + r * 0.08, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#4cd964';
+    ctx.beginPath();
+    ctx.ellipse(cx + r * 0.35, cy - r * 0.85, r * 0.35, r * 0.18, -0.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#7a4a2a';
+    ctx.lineWidth = Math.max(2, cell * 0.04);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r * 0.7);
+    ctx.lineTo(cx + r * 0.05, cy - r * 1.05);
+    ctx.stroke();
+  }
+
+  private drawGolden(ctx: CanvasRenderingContext2D, cx: number, cy: number, cell: number, t: number): void {
+    const pulse = 1 + Math.sin(t * 6) * 0.1;
+    const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, cell * 0.8 * pulse);
+    halo.addColorStop(0, 'rgba(255,214,64,0.55)');
+    halo.addColorStop(1, 'rgba(255,214,64,0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, cell * 0.8 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+
+    const r = cell * 0.4 * pulse;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(t * 1.4);
+    ctx.fillStyle = '#ffd23f';
+    ctx.strokeStyle = '#fff4b0';
+    ctx.lineWidth = Math.max(2, cell * 0.05);
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const rad = i % 2 === 0 ? r : r * 0.48;
+      const a = (Math.PI / 5) * i - Math.PI / 2;
+      ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawSnake(ctx: CanvasRenderingContext2D, s: GameSession): void {
+    const e = s.engine;
+    const cell = this.cell;
+    const a = e.phase === 'playing' ? e.alpha : 1;
+    const pts = e.snake.map((p, i) => {
+      const prev = e.prevSnake[i] ?? p;
+      return {
+        x: this.bx + (prev.x + (p.x - prev.x) * a + 0.5) * cell,
+        y: this.by + (prev.y + (p.y - prev.y) * a + 0.5) * cell,
+      };
+    });
+    if (pts.length === 0) return;
+    const head = pts[0]!;
+    const tail = pts[pts.length - 1]!;
+    const dead = e.phase === 'gameover';
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const grad = ctx.createLinearGradient(head.x, head.y, tail.x + 0.01, tail.y + 0.01);
+    if (dead) {
+      grad.addColorStop(0, '#8a8aa8');
+      grad.addColorStop(1, '#55557a');
+    } else if (e.speedLeft > 0) {
+      grad.addColorStop(0, '#ffe66d');
+      grad.addColorStop(1, '#ff9f1c');
+    } else {
+      grad.addColorStop(0, '#7dffb2');
+      grad.addColorStop(1, '#1fb5a8');
+    }
+
+    // sombra do corpo
+    ctx.strokeStyle = 'rgba(0,0,0,0.28)';
+    ctx.lineWidth = cell * 0.8;
+    this.strokePath(ctx, pts, 0, 4);
+    // corpo
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = cell * 0.76;
+    this.strokePath(ctx, pts);
+    // brilho
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = cell * 0.24;
+    this.strokePath(ctx, pts, -cell * 0.14, -cell * 0.14);
+
+    // escudo
+    if (e.shieldLeft > 0 && !dead) {
+      const pulse = 0.5 + Math.sin(s.now / 160) * 0.5;
+      ctx.strokeStyle = `rgba(79,227,255,${0.55 + pulse * 0.35})`;
+      ctx.lineWidth = Math.max(3, cell * 0.08);
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, cell * (0.62 + pulse * 0.06), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // cabeça + olhos
+    const hr = cell * 0.46;
+    ctx.fillStyle = dead ? '#9a9ab8' : e.speedLeft > 0 ? '#ffd23f' : '#9dffc4';
+    ctx.beginPath();
+    ctx.arc(head.x, head.y, hr, 0, Math.PI * 2);
+    ctx.fill();
+    const d = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[e.dir];
+    const px = -d[1]!;
+    const py = d[0]!;
+    for (const side of [-1, 1]) {
+      const ex = head.x + d[0]! * hr * 0.35 + px * side * hr * 0.42;
+      const ey = head.y + d[1]! * hr * 0.35 + py * side * hr * 0.42;
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(ex, ey, hr * 0.27, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#16102e';
+      if (dead) {
+        ctx.font = `800 ${Math.round(hr * 0.5)}px ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('×', ex, ey);
+      } else {
+        ctx.beginPath();
+        ctx.arc(ex + d[0]! * hr * 0.1, ey + d[1]! * hr * 0.1, hr * 0.13, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  private strokePath(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[], ox = 0, oy = 0): void {
+    ctx.beginPath();
+    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x + ox, p.y + oy) : ctx.lineTo(p.x + ox, p.y + oy)));
+    if (pts.length === 1) ctx.lineTo(pts[0]!.x + ox + 0.01, pts[0]!.y + oy);
+    ctx.stroke();
+  }
+
+  private drawReady(ctx: CanvasRenderingContext2D, s: GameSession): void {
+    const e = s.engine;
+    const w = this.cell * e.cols;
+    const h = this.cell * e.rows;
+    ctx.fillStyle = 'rgba(8,4,28,0.5)';
+    rr(ctx, this.bx, this.by, w, h, 18);
+    ctx.fill();
+    const cx = this.bx + w / 2;
+    const cy = this.by + h / 2;
+    const secs = Math.ceil(e.readyLeft / 1000);
+    const frac = (e.readyLeft % 1000) / 1000; // 1 -> 0 dentro de cada segundo
+    const scale = 0.85 + (1 - frac) * 0.3;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 64px ${FONT}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('PREPARE-SE!', cx, cy - 190);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    ctx.font = `900 260px ${FONT}`;
+    ctx.fillStyle = '#ffd166';
+    ctx.shadowColor = 'rgba(255,209,102,0.7)';
+    ctx.shadowBlur = 30;
+    ctx.fillText(String(secs), 0, 0);
+    ctx.restore();
+    ctx.font = `700 36px ${FONT}`;
+    ctx.fillStyle = '#9be7ff';
+    ctx.fillText('Comente a direção para guiar a cobra!', cx, cy + 190);
+  }
+
+  private drawGameOver(ctx: CanvasRenderingContext2D, s: GameSession): void {
+    const e = s.engine;
+    const cell = this.cell;
+    const w = cell * e.cols;
+    const h = cell * e.rows;
+    ctx.fillStyle = 'rgba(8,4,28,0.72)';
+    rr(ctx, this.bx, this.by, w, h, 18);
+    ctx.fill();
+
+    const cx = this.bx + w / 2;
+    const cy = this.by + h / 2;
+    const pop = easeOutBack(Math.min(1, (5000 - e.gameOverLeft) / 350));
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(Math.max(0.01, pop), Math.max(0.01, pop));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `900 110px ${FONT}`;
+    ctx.fillStyle = '#ff4f6d';
+    ctx.shadowColor = 'rgba(255,79,109,0.8)';
+    ctx.shadowBlur = 24;
+    ctx.fillText('GAME OVER', 0, -150);
+    ctx.shadowBlur = 0;
+    ctx.font = `800 70px ${FONT}`;
+    ctx.fillStyle = '#ffd166';
+    ctx.fillText(`${e.lastScore} pontos`, 0, -40);
+    ctx.font = `700 40px ${FONT}`;
+    ctx.fillStyle = '#e8e6ff';
+    ctx.fillText(`Tamanho final: ${Math.max(e.size, 3)}`, 0, 28);
+    if (e.lastWasRecord && e.lastScore > 0) {
+      const p = 1 + Math.sin(s.now / 140) * 0.06;
+      ctx.save();
+      ctx.scale(p, p);
+      ctx.fillStyle = '#7dffb2';
+      ctx.font = `800 48px ${FONT}`;
+      ctx.fillText('🏆 NOVO RECORDE!', 0, 100);
+      ctx.restore();
+    }
+    ctx.font = `700 40px ${FONT}`;
+    ctx.fillStyle = '#9be7ff';
+    ctx.fillText(`Reiniciando em ${Math.max(1, Math.ceil(e.gameOverLeft / 1000))}…`, 0, 190);
+    ctx.restore();
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Votação                                                             */
+  /* ---------------------------------------------------------------- */
+
+  private drawVotes(ctx: CanvasRenderingContext2D, s: GameSession): void {
+    const e = s.engine;
+    const counts = e.roundEndsAt !== null ? e.voteCounts() : (e.lastVote && e.clock - e.lastVote.at < 900 ? e.lastVote.counts : e.voteCounts());
+    const showingResult = e.roundEndsAt === null && e.lastVote !== null && e.clock - e.lastVote.at < 900;
+    const winner = showingResult ? e.lastVote!.winner : null;
+    const total = DIRECTIONS.reduce((acc, d) => acc + counts[d], 0);
+    const max = Math.max(1, ...DIRECTIONS.map((d) => counts[d]));
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 30px ${FONT}`;
+    ctx.fillStyle = '#fff';
+    ctx.fillText('🗳️ VOTAÇÃO', 48, VOTE_Y - 4);
+    ctx.textAlign = 'right';
+    ctx.font = `600 26px ${FONT}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.fillText(total > 0 ? `${total} voto${total > 1 ? 's' : ''}` : 'aguardando comandos…', W - 48, VOTE_Y - 4);
+
+    const cw = 235;
+    const gap = 20;
+    DIRECTIONS.forEach((d, i) => {
+      const x = 40 + i * (cw + gap);
+      const y = VOTE_Y + 28;
+      const h = 92;
+      const isWinner = winner === d;
+      ctx.fillStyle = 'rgba(10,6,38,0.78)';
+      rr(ctx, x, y, cw, h, 22);
+      ctx.fill();
+      // barra proporcional
+      const frac = counts[d] / max;
+      if (counts[d] > 0) {
+        ctx.save();
+        rr(ctx, x, y, cw, h, 22);
+        ctx.clip();
+        ctx.fillStyle = DIR_COLOR[d];
+        ctx.globalAlpha = isWinner ? 0.55 : 0.32;
+        ctx.fillRect(x, y, cw * frac, h);
+        ctx.restore();
+      }
+      ctx.strokeStyle = DIR_COLOR[d];
+      ctx.lineWidth = isWinner ? 6 : 3;
+      ctx.globalAlpha = isWinner ? 1 : 0.6;
+      rr(ctx, x, y, cw, h, 22);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.font = `900 52px ${FONT}`;
+      ctx.fillStyle = DIR_COLOR[d];
+      ctx.fillText(DIRECTION_ARROW[d], x + 18, y + h / 2 + 2);
+      ctx.font = `600 22px ${FONT}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.8)';
+      ctx.fillText(DIRECTION_LABEL[d], x + 78, y + 28);
+      ctx.textAlign = 'right';
+      ctx.font = `800 46px ${FONT}`;
+      ctx.fillStyle = '#fff';
+      ctx.fillText(String(counts[d]), x + cw - 20, y + h / 2 + 12);
+    });
+
+    // tempo restante da janela de votação
+    const by = VOTE_Y + 28 + 92 + 14;
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    rr(ctx, 40, by, 1000, 10, 5);
+    ctx.fill();
+    if (e.roundEndsAt !== null) {
+      const win = e.settings.voteWindowMs;
+      const left = Math.max(0, e.roundEndsAt - (e.clock + e.alpha * e.stepMs));
+      ctx.fillStyle = '#ffd166';
+      rr(ctx, 40, by, Math.max(10, 1000 * Math.min(1, left / win)), 10, 5);
+      ctx.fill();
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Ranking + feed                                                      */
+  /* ---------------------------------------------------------------- */
+
+  private drawPanels(ctx: CanvasRenderingContext2D, s: GameSession): void {
+    const e = s.engine;
+    const y = PANEL_Y;
+    const h = 326;
+    const rowH = 48;
+    const panels = [
+      { x: 40, w: 490, title: '🏆 TOP 5 AJUDANTES', color: '#ffd166' },
+      { x: 550, w: 490, title: '📣 ÚLTIMOS EVENTOS', color: '#4fe3ff' },
+    ];
+    for (const p of panels) {
+      ctx.fillStyle = 'rgba(10,6,38,0.78)';
+      rr(ctx, p.x, y, p.w, h, 26);
+      ctx.fill();
+      ctx.strokeStyle = p.color;
+      ctx.globalAlpha = 0.5;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `800 27px ${FONT}`;
+      ctx.fillStyle = p.color;
+      ctx.fillText(p.title, p.x + 24, y + 34);
+    }
+
+    // ranking
+    const board = e.leaderboard(5);
+    const medals = ['🥇', '🥈', '🥉', '4º', '5º'];
+    ctx.font = `700 28px ${FONT}`;
+    if (board.length === 0) {
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.font = `600 26px ${FONT}`;
+      ctx.fillText('Comente um comando ou', 64, y + 130);
+      ctx.fillText('mande um presente!', 64, y + 168);
+    }
+    board.forEach((b, i) => {
+      const ry = y + 82 + i * rowH + rowH / 2;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#fff';
+      ctx.font = `700 28px ${FONT}`;
+      ctx.fillText(medals[i]!, 64, ry);
+      ctx.fillText(fit(ctx, b.user, 270), 126, ry);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#ffd166';
+      ctx.fillText(`${b.points}`, 40 + 490 - 24, ry);
+    });
+
+    // feed
+    const items = s.feed.slice(-5);
+    items.forEach((f, i) => {
+      const age = s.now - f.at;
+      const fadeIn = Math.min(1, age / 250);
+      const ry = y + 82 + i * rowH + rowH / 2;
+      ctx.save();
+      ctx.globalAlpha = fadeIn * (i === items.length - 1 ? 1 : 0.55 + 0.45 * ((i + 1) / items.length));
+      ctx.translate((1 - fadeIn) * 30, 0);
+      ctx.textAlign = 'left';
+      ctx.font = `600 26px ${FONT}`;
+      ctx.fillStyle = '#fff';
+      ctx.fillText(f.icon, 574, ry);
+      ctx.font = `800 26px ${FONT}`;
+      ctx.fillStyle = f.color;
+      const nameFit = fit(ctx, f.user, 170);
+      ctx.fillText(nameFit, 616, ry);
+      const nameW = ctx.measureText(nameFit).width;
+      ctx.font = `500 24px ${FONT}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillText(fit(ctx, f.text, 490 - 24 - 66 - nameW - 12), 616 + nameW + 10, ry);
+      ctx.restore();
+    });
+    if (items.length === 0) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.font = `600 26px ${FONT}`;
+      ctx.fillText('Nada por aqui ainda…', 574, y + 130);
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Partículas, alertas, avisos                                        */
+  /* ---------------------------------------------------------------- */
+
+  private drawParticles(ctx: CanvasRenderingContext2D, s: GameSession): void {
+    for (const p of s.particles) {
+      const k = 1 - p.life / p.max;
+      ctx.globalAlpha = Math.max(0, k);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * (0.4 + k * 0.6), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private drawAlert(ctx: CanvasRenderingContext2D, alert: AlertItem | null, now: number): void {
+    if (!alert) return;
+    const age = now - alert.startedAt;
+    const inT = Math.min(1, age / 380);
+    const outT = Math.min(1, Math.max(0, (age - (alert.duration - 320)) / 320));
+    const slide = easeOutBack(inT) * (1 - outT);
+    const alpha = (inT < 1 ? inT : 1) * (1 - outT);
+    if (alpha <= 0) return;
+
+    const colors: Record<AlertItem['kind'], [string, string]> = {
+      gift: ['#ff4fd8', '#ff8a5c'],
+      big: ['#ffb300', '#ff3d71'],
+      follow: ['#18c99b', '#2d8cff'],
+      golden: ['#ffd23f', '#ff9f1c'],
+      effect: ['#7c4dff', '#00d4ff'],
+      save: ['#2d8cff', '#18c99b'],
+    };
+    const [c1, c2] = colors[alert.kind];
+    const w = 960;
+    const h = 150;
+    const x = (W - w) / 2;
+    const y = -h + (350 + h) * slide;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const pulse = alert.kind === 'big' ? 1 + Math.sin(age / 90) * 0.015 : 1;
+    ctx.translate(W / 2, y + h / 2);
+    ctx.scale(pulse, pulse);
+    ctx.translate(-W / 2, -(y + h / 2));
+    const g = ctx.createLinearGradient(x, y, x + w, y);
+    g.addColorStop(0, c1);
+    g.addColorStop(1, c2);
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 30;
+    ctx.shadowOffsetY = 8;
+    ctx.fillStyle = g;
+    rr(ctx, x, y, w, h, 40);
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.font = `800 84px ${FONT}`;
+    ctx.fillStyle = '#fff';
+    ctx.fillText(alert.emoji, x + 100, y + h / 2 + 4);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#fff';
+    ctx.font = `900 44px ${FONT}`;
+    ctx.fillText(fit(ctx, alert.title, w - 230), x + 190, y + 56);
+    ctx.font = `600 30px ${FONT}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillText(fit(ctx, alert.subtitle, w - 230), x + 190, y + 108);
+    ctx.restore();
+  }
+
+  private drawWarning(ctx: CanvasRenderingContext2D, text: string): void {
+    ctx.save();
+    ctx.fillStyle = 'rgba(200,30,60,0.92)';
+    rr(ctx, 40, H - 70, W - 80, 52, 16);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = `700 26px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fit(ctx, '⚠ ' + text, W - 120), W / 2, H - 44);
+    ctx.restore();
+  }
+}
+
+export { LIKES_PER_GOLDEN };
