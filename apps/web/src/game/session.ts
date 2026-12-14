@@ -61,8 +61,6 @@ export class GameSession {
   alerts: AlertItem[] = [];
   currentAlert: AlertItem | null = null;
   particles: Particle[] = [];
-  /** Cresce a cada tremor de tela (game over / presente grande). */
-  shake = 0;
   now = 0;
   /** Último presente recebido (a faixa de presentes pisca o card correspondente). */
   giftFlash: { id: string | null; at: number } | null = null;
@@ -109,7 +107,6 @@ export class GameSession {
           duration: big ? 3200 : 2600,
         });
         this.sfx?.play(big ? 'bigGift' : ev.effect.kind === 'bombs' ? 'protected' : 'gift');
-        if (big) this.shake = Math.max(this.shake, 14);
         this.pushFeed(ev.effect.kind === 'bombs' ? '💣' : ev.effect.kind === 'end' ? '🌌' : '🍎', ev.user, `enviou ${ev.giftName}${qty} (${what})`, '#ffd166');
         this.burst(this.canvasCenterX(), 330, big ? 60 : 24, ['#ff4fd8', '#ffd166', '#4fe3ff']);
         return;
@@ -154,7 +151,6 @@ export class GameSession {
     for (const fx of this.engine.drainFx()) this.onFx(fx);
     this.updateAlerts(nowMs);
     this.updateParticles(dt);
-    this.shake = Math.max(0, this.shake - dt * 0.03);
   }
 
   /* ---------------------------------------------------------------- */
@@ -169,7 +165,6 @@ export class GameSession {
       }
       case 'gameover':
         this.sfx?.play(fx.won ? 'bigGift' : 'gameover');
-        this.shake = 22;
         if (fx.won) {
           for (let i = 0; i < 5; i++) {
             this.burst(180 + i * 180, 700, 40, ['#ffd166', '#ff4fd8', '#4fe3ff', '#7dffb2']);
@@ -194,7 +189,6 @@ export class GameSession {
       }
       case 'live-ended':
         this.sfx?.play('gameover');
-        this.shake = 30;
         for (let i = 0; i < 6; i++) this.burst(120 + i * 170, 700, 40, ['#7c4dff', '#4fe3ff', '#ff4fd8', '#ffffff']);
         return;
       case 'golden-spawn':

@@ -100,7 +100,7 @@ export class OverlayRenderer {
     ctx.save();
     ctx.drawImage(this.bg, 0, 0);
 
-    if (s.shake > 0.5) ctx.translate((Math.random() - 0.5) * s.shake, (Math.random() - 0.5) * s.shake);
+    // Tela FIXA: sem tremor nem deslocamento, para o enquadramento no OBS nunca mudar.
 
     this.drawHeader(ctx, s);
     this.drawStatusRow(ctx, s);
@@ -657,12 +657,6 @@ export class OverlayRenderer {
       const flash = s.giftFlash && s.giftFlash.id === g.id ? Math.max(0, 1 - (s.now - s.giftFlash.at) / 1500) : 0;
       const color = g.effect.kind === 'bombs' ? '#ff5d8a' : g.effect.kind === 'apples' ? '#7dffb2' : '#b693ff';
       ctx.save();
-      if (flash > 0) {
-        const sc = 1 + flash * 0.08;
-        ctx.translate(x + cw / 2, y + h / 2);
-        ctx.scale(sc, sc);
-        ctx.translate(-(x + cw / 2), -(y + h / 2));
-      }
       ctx.fillStyle = flash > 0 ? rgba(color, 0.35) : 'rgba(10,6,38,0.8)';
       rr(ctx, x, y, cw, h, 20);
       ctx.fill();
@@ -815,7 +809,7 @@ export class OverlayRenderer {
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    const pulse = alert.kind === 'big' ? 1 + Math.sin(age / 90) * 0.015 : 1;
+    const pulse = 1;
     ctx.translate(W / 2, y + h / 2);
     ctx.scale(pulse, pulse);
     ctx.translate(-W / 2, -(y + h / 2));
