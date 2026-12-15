@@ -363,7 +363,7 @@ export default function PanelPage() {
             <h2>Pré-visualização</h2>
             {overlayUrl ? (
               <div className="preview-wrap" style={{ width: Math.round(previewH * 0.5625), height: previewH }}>
-                <iframe title="Pré-visualização da overlay" src={`${overlayUrl}&mute=1`} style={{ transform: `scale(${previewH / 1920})` }} />
+                <iframe title="Pré-visualização da overlay" src={`${overlayUrl}&mute=1&fps=15`} style={{ transform: `scale(${previewH / 1920})` }} />
               </div>
             ) : (
               <p className="msg">Conecte ao worker para ver a overlay aqui.</p>
