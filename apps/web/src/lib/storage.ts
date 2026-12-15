@@ -7,7 +7,12 @@ const K = {
   settings: 'startlive.settings',
 };
 
-export const DEFAULT_WORKER_URL = process.env.NEXT_PUBLIC_WORKER_URL || 'ws://localhost:8787';
+const HOSTED_WORKER_URL = 'wss://startlive-worker.onrender.com';
+
+/** Endereço do worker: variável de ambiente > localhost (rodando local) > worker hospedado (celular, outro PC). */
+export const DEFAULT_WORKER_URL =
+  process.env.NEXT_PUBLIC_WORKER_URL ||
+  (typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname) ? 'ws://localhost:8787' : HOSTED_WORKER_URL);
 
 function get(key: string): string | null {
   try {
