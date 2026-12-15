@@ -170,7 +170,11 @@ export default function PanelPage() {
   // Altura da pré-visualização acompanha a altura da janela (proporção 9:16 fixa).
   const [previewH, setPreviewH] = useState(760);
   useEffect(() => {
-    const fit = () => setPreviewH(Math.max(420, Math.min(840, window.innerHeight - 120)));
+    const fit = () => {
+      const byHeight = Math.min(840, window.innerHeight - 120);
+      const byWidth = Math.floor(((window.innerWidth - 72) / 0.5625));
+      setPreviewH(Math.max(300, Math.min(byHeight, byWidth)));
+    };
     fit();
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
@@ -223,68 +227,90 @@ export default function PanelPage() {
 
       <div className="grid">
         <div className="col">
-          {/* ---------------- Conexão ---------------- */}
-          <section className="card">
-            <h2>1 · Conexão com a live</h2>
+          {/* ---------------- Começar (3 passos) ---------------- */}
+          <section className="card steps">
+            <h2>Começar em 3 passos</h2>
 
-            <div className="field">
-              <label htmlFor="worker">URL do worker</label>
-              <input id="worker" type="text" value={workerUrl} onChange={(e) => { setWorkerUrl(e.target.value); savePanel({ workerUrl: e.target.value }); }} placeholder="ws://localhost:8787" />
+            <div className={`step ${linkReady ? 'done' : ''}`}>
+              <div className="step-head">
+                <span className="step-num">{linkReady ? '✓' : '1'}</span>
+                <b>Conectar ao worker</b>
+                <span className={`badge ${linkReady ? 'live' : link === 'connecting' ? 'connecting' : link === 'failed' ? 'error' : ''}`}>
+                  <span className="dot" /> {linkReady ? 'conectado' : link === 'connecting' ? 'conectando…' : link === 'failed' ? 'falhou' : 'falta o token'}
+                </span>
+              </div>
+              {!adminToken.trim() && (
+                <p className="hint">Cole o <b>token de admin</b> abaixo (só na primeira vez, o navegador guarda).</p>
+              )}
+              {link === 'failed' && <p className="msg err">Não consegui falar com o worker. Ele pode estar acordando (leva ~50s): abra <b>{workerUrl.replace(/^ws/, 'http').replace(/\/+$/, '')}/health</b> numa aba, espere aparecer ok e volte.</p>}
+              <details className="advanced" open={!linkReady}>
+                <summary>Avançado: token e URL do worker</summary>
+                <div className="field">
+                  <label htmlFor="admin">Token de admin (ADMIN_TOKEN do worker)</label>
+                  <input id="admin" type="password" autoComplete="off" value={adminToken} onChange={(e) => { setAdminToken(e.target.value); savePanel({ adminToken: e.target.value }); }} placeholder="cole aqui o token do worker" />
+                  <p className="hint">Fica salvo só neste navegador. Nunca peça nem use a senha do TikTok: a conexão é feita só pelo @.</p>
+                </div>
+                <div className="field">
+                  <label htmlFor="worker">URL do worker</label>
+                  <input id="worker" type="text" value={workerUrl} onChange={(e) => { setWorkerUrl(e.target.value); savePanel({ workerUrl: e.target.value }); }} placeholder="ws://localhost:8787" />
+                </div>
+              </details>
             </div>
-            <div className="field">
-              <label htmlFor="admin">Token de admin (ADMIN_TOKEN do worker)</label>
-              <input id="admin" type="password" autoComplete="off" value={adminToken} onChange={(e) => { setAdminToken(e.target.value); savePanel({ adminToken: e.target.value }); }} placeholder="cole aqui o token do worker" />
-              <p className="hint">Fica salvo só neste navegador. Nunca peça nem use a senha do TikTok: a conexão é feita só pelo @.</p>
-            </div>
-            <div className="row" style={{ marginBottom: 6 }}>
-              <span className={`badge ${linkReady ? 'live' : link === 'connecting' ? 'connecting' : link === 'failed' ? 'error' : ''}`}>
-                <span className="dot" /> Worker: {linkReady ? 'conectado' : link === 'connecting' ? 'conectando…' : link === 'failed' ? 'falhou' : 'sem token'}
-              </span>
-            </div>
-            {link === 'failed' && <p className="msg err">Não consegui falar com o worker. Confira se ele está rodando, a URL e o token.</p>}
 
-            <hr style={{ border: 0, borderTop: '1px solid var(--line)', margin: '16px 0' }} />
-
-            <div className="field">
-              <label htmlFor="user">@ do TikTok</label>
-              <input id="user" type="text" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="@seu_usuario" disabled={isLiveActive} onKeyDown={(e) => e.key === 'Enter' && linkReady && toggleConnect()} />
+            <div className={`step ${overlayUrl ? 'done' : 'off'}`}>
+              <div className="step-head">
+                <span className="step-num">{overlayUrl ? '✓' : '2'}</span>
+                <b>Abrir o jogo (é essa tela que vai ao ar)</b>
+              </div>
+              <div className="row">
+                {overlayUrl ? (
+                  <a href={overlayUrl} target="_blank" rel="noreferrer"><button type="button" className="big">🎮 Abrir o jogo</button></a>
+                ) : (
+                  <button type="button" className="big" disabled>🎮 Abrir o jogo</button>
+                )}
+                <button type="button" className="ghost" onClick={copy} disabled={!overlayUrl}>{copied ? 'Copiado ✓' : 'Copiar link'}</button>
+              </div>
+              <p className="hint">No celular: deixe o jogo aberto numa aba e inicie a live em <b>Jogo para celular</b>. No PC (OBS): use o link como Fonte → Navegador, 1080×1920.</p>
+              <details className="advanced">
+                <summary>Ver o link do jogo</summary>
+                <div className="linkbox">
+                  <input id="overlay-url" type="text" readOnly value={overlayUrl || 'Conecte ao worker para gerar o link…'} onFocus={(e) => e.currentTarget.select()} />
+                </div>
+                <p className="hint">O link contém um token secreto: só quem tem o link consegue <b>assistir</b> o jogo e ele nunca controla o worker. Não compartilhe em público.</p>
+              </details>
             </div>
-            <div className="row">
-              <button className={isLiveActive ? 'danger' : ''} onClick={toggleConnect} disabled={!linkReady || (!isLiveActive && !username.trim())}>
-                {isLiveActive ? 'Desconectar da live' : 'Conectar à live'}
-              </button>
-              <span className={`badge ${status.state === 'live' ? 'live' : status.state}`}>
-                <span className="dot" /> {STATE_LABEL[status.state]}
-                {status.username ? ` · @${status.username}` : ''}
-              </span>
-            </div>
-            {status.message && status.state !== 'disconnected' && (
-              <p className={`msg ${status.state === 'error' ? 'err' : ''}`}>
-                {status.message}
-                {status.retryInSec !== undefined && status.state === 'error' ? ` Nova tentativa em ${status.retryInSec}s.` : ''}
-              </p>
-            )}
-          </section>
 
-          {/* ---------------- Link ---------------- */}
-          <section className="card">
-            <h2>2 · Link da overlay (OBS / TikTok LIVE Studio)</h2>
-            <div className="linkbox">
-              <input id="overlay-url" type="text" readOnly value={overlayUrl || 'Conecte ao worker para gerar o link…'} onFocus={(e) => e.currentTarget.select()} />
-              <button onClick={copy} disabled={!overlayUrl}>{copied ? 'Copiado ✓' : 'Copiar'}</button>
-              {overlayUrl && (
-                <a href={overlayUrl} target="_blank" rel="noreferrer"><button className="ghost" type="button">Abrir</button></a>
+            <div className={`step ${isLiveActive ? 'done' : linkReady ? '' : 'off'}`}>
+              <div className="step-head">
+                <span className="step-num">{status.state === 'live' ? '✓' : '3'}</span>
+                <b>Conectar à sua live</b>
+                <span className={`badge ${status.state === 'live' ? 'live' : status.state}`}>
+                  <span className="dot" /> {STATE_LABEL[status.state]}
+                  {status.username ? ` · @${status.username}` : ''}
+                </span>
+              </div>
+              <p className="hint">Inicie a live no TikTok primeiro. Se ainda não estiver no ar, pode tocar em conectar mesmo assim: ele tenta de novo sozinho.</p>
+              <div className="field">
+                <label htmlFor="user">@ do TikTok</label>
+                <input id="user" type="text" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="@seu_usuario" disabled={isLiveActive} onKeyDown={(e) => e.key === 'Enter' && linkReady && toggleConnect()} />
+              </div>
+              <div className="row">
+                <button className={`big ${isLiveActive ? 'danger' : ''}`} onClick={toggleConnect} disabled={!linkReady || (!isLiveActive && !username.trim())}>
+                  {isLiveActive ? 'Desconectar da live' : 'Conectar à live'}
+                </button>
+              </div>
+              {status.message && status.state !== 'disconnected' && (
+                <p className={`msg ${status.state === 'error' ? 'err' : ''}`}>
+                  {status.message}
+                  {status.retryInSec !== undefined && status.state === 'error' ? ` Nova tentativa em ${status.retryInSec}s.` : ''}
+                </p>
               )}
             </div>
-            <p className="hint">
-              O link contém um token secreto: só quem tem o link consegue <b>assistir</b> o jogo, e ele nunca consegue controlar o worker. Não compartilhe em público.
-              No OBS: Fonte → Navegador, largura 1080, altura 1920.
-            </p>
           </section>
 
           {/* ---------------- Configurações ---------------- */}
           <section className="card">
-            <h2>3 · Configurações do jogo</h2>
+            <h2>Configurações do jogo</h2>
 
             <div className="field">
               <div className="slider-head"><label>Velocidade da cobra</label><span className="val">{settings.speed} passos/s</span></div>
@@ -324,7 +350,7 @@ export default function PanelPage() {
 
           {/* ---------------- Aparência ---------------- */}
           <section className="card">
-            <h2>4 · Aparência (cores e modelo da cobra)</h2>
+            <h2>Aparência (cores e modelo da cobra)</h2>
             <div className="presets">
               {Object.entries(THEME_PRESETS).map(([k, p]) => (
                 <button key={k} className="sim" onClick={() => updateSettings({ theme: { ...settings.theme, ...p.theme } as Theme })}>
