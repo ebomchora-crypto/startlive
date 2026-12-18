@@ -210,21 +210,34 @@ describe('presentes, seguidores e likes', () => {
   it('maçãs: cada unidade do presente cria maçãs extras', () => {
     const e = make();
     const before = e.apples.length;
-    e.gift('ana', { kind: 'apples', amount: 1 }, 1);
+    e.gift('ana', { apples: 1, bombs: 0, end: false }, 1);
     expect(e.apples.length).toBe(before + 1);
-    e.gift('bia', { kind: 'apples', amount: 10 }, 1);
+    e.gift('bia', { apples: 10, bombs: 0, end: false }, 1);
     expect(e.apples.length).toBeGreaterThan(before + 5);
   });
 
   it('maçãs: combos respeitam o limite do tabuleiro', () => {
     const e = make();
-    e.gift('ana', { kind: 'apples', amount: 20 }, 50);
-    expect(e.apples.length).toBeLessThanOrEqual(Math.floor(e.cols * e.rows * 0.12));
+    e.gift('ana', { apples: 20, bombs: 0, end: false }, 50);
+    expect(e.apples.length).toBeLessThanOrEqual(Math.floor(e.cols * e.rows * 0.2));
+  });
+
+  it('presente misto dá maçãs e bombas; o que não cabe espera na fila e entra depois', () => {
+    const e = make({ autopilot: 'full' });
+    e.apples = [];
+    e.gift('ana', { apples: 100, bombs: 25, end: false }, 1);
+    const cap = Math.floor(e.cols * e.rows * 0.2);
+    expect(e.apples.length).toBe(cap);
+    expect(e.bombs.length).toBeGreaterThan(0);
+    expect(e.pendingApples).toBe(100 - cap);
+    // a cobra come, abre espaço e a fila vai entrando
+    for (let i = 0; i < 100; i++) e.advance(100);
+    expect(e.pendingApples).toBeLessThan(100 - cap);
   });
 
   it('bombas: aparecem longe da cabeça e somem sozinhas', () => {
     const e = make({ autopilot: 'full' });
-    e.gift('ana', { kind: 'bombs', amount: 5 }, 1);
+    e.gift('ana', { apples: 0, bombs: 5, end: false }, 1);
     expect(e.bombs).toHaveLength(5);
     for (const b of e.bombs) expect(Math.abs(b.x - e.head.x) + Math.abs(b.y - e.head.y)).toBeGreaterThanOrEqual(4);
     for (let i = 0; i < 160; i++) e.advance(100);
@@ -258,7 +271,7 @@ describe('presentes, seguidores e likes', () => {
 
   it('Galáxia encerra a live: tudo para até reiniciar', () => {
     const e = make();
-    e.gift('ana', { kind: 'end' }, 1);
+    e.gift('ana', { apples: 0, bombs: 0, end: true }, 1);
     expect(e.phase).toBe('ended');
     expect(e.endedBy).toBe('ana');
     const head = { ...e.head };
@@ -273,8 +286,8 @@ describe('presentes, seguidores e likes', () => {
   it('com efeitos desligados o presente só pontua no ranking', () => {
     const e = make({ giftEffects: false });
     const before = e.apples.length;
-    e.gift('ana', { kind: 'apples', amount: 10 }, 1);
-    e.gift('bia', { kind: 'end' }, 1);
+    e.gift('ana', { apples: 10, bombs: 0, end: false }, 1);
+    e.gift('bia', { apples: 0, bombs: 0, end: true }, 1);
     expect(e.apples.length).toBe(before);
     expect(e.phase).toBe('playing');
     expect(e.leaderboard()[0]!.user).toBe('bia');
@@ -301,8 +314,8 @@ describe('presentes, seguidores e likes', () => {
 
   it('ranking soma comandos vencedores e presentes e limita ao top 5', () => {
     const e = make();
-    for (let i = 0; i < 7; i++) e.gift(`u${i}`, { kind: 'apples', amount: 1 });
-    e.gift('rei', { kind: 'apples', amount: 20 });
+    for (let i = 0; i < 7; i++) e.gift(`u${i}`, { apples: 1, bombs: 0, end: false });
+    e.gift('rei', { apples: 20, bombs: 0, end: false });
     const board = e.leaderboard();
     expect(board).toHaveLength(5);
     expect(board[0]!.user).toBe('rei');

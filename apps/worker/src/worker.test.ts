@@ -29,14 +29,22 @@ describe('pipeline', () => {
   it('classifica presentes pela tabela de efeitos', () => {
     const p = make();
     const g = (giftName: string, coins: number) => p.process({ type: 'gift', user: 'a', giftName, coins, count: 1 });
-    expect(g('Rose', 1)).toMatchObject({ giftId: 'rose', effect: { kind: 'apples', amount: 1 } });
-    expect(g('Rosa', 10)).toMatchObject({ giftId: 'rosa', effect: { kind: 'apples', amount: 10 } });
-    expect(g('Fireworks', 1088)).toMatchObject({ effect: { kind: 'apples', amount: 20 } });
-    expect(g('Perfume', 20)).toMatchObject({ effect: { kind: 'bombs', amount: 5 } });
-    expect(g('Doughnut', 30)).toMatchObject({ effect: { kind: 'bombs', amount: 10 } });
-    expect(g('Hat and Mustache', 99)).toMatchObject({ effect: { kind: 'bombs', amount: 30 } });
-    expect(g('Galaxy', 1000)).toMatchObject({ effect: { kind: 'end' } });
-    expect(g('Lion', 29999)).toMatchObject({ giftId: null, effect: { kind: 'apples', amount: 1 } });
+    const fx = (apples: number, bombs: number, end = false) => ({ effect: { apples, bombs, end } });
+    expect(g('Rose', 1)).toMatchObject({ giftId: 'rose', ...fx(1, 0) });
+    expect(g('Finger Heart', 5)).toMatchObject({ giftId: 'coconut-juice', ...fx(5, 0) });
+    expect(g('Rosa', 10)).toMatchObject({ giftId: 'rosa', ...fx(10, 0) });
+    expect(g('Perfume', 20)).toMatchObject({ giftId: 'perfume', ...fx(20, 0) });
+    expect(g('Doughnut', 30)).toMatchObject({ giftId: 'doughnut', ...fx(40, 0) });
+    expect(g('Hat and Mustache', 99)).toMatchObject({ giftId: 'hat-mustache', ...fx(0, 10) });
+    expect(g('Coconut Tree', 199)).toMatchObject({ giftId: 'coconut-tree', ...fx(0, 25) });
+    expect(g('Satellite Dish', 300)).toMatchObject({ giftId: 'satellite-dish', ...fx(0, 50) });
+    expect(g('Snowy Seal', 500)).toMatchObject({ giftId: 'snowy-seal', ...fx(50, 50) });
+    expect(g('Galaxy', 1000)).toMatchObject({ giftId: 'galaxy', ...fx(100, 25) });
+    expect(g('Lion', 29999)).toMatchObject({ giftId: 'lion', ...fx(0, 0, true) });
+    // qualquer presente cai na faixa pelo valor: 1088 moedas = faixa da Galáxia
+    expect(g('Fireworks', 1088)).toMatchObject({ giftName: 'Fireworks', giftId: 'galaxy', ...fx(100, 25) });
+    // sem moedas e nome desconhecido: 1 maçã
+    expect(g('Algo Novo', 0)).toMatchObject({ giftId: null, ...fx(1, 0) });
   });
 
   it('só conta o primeiro follow de cada usuário', () => {

@@ -50,7 +50,7 @@ export interface Particle {
 
 export const FEED_MAX = 6;
 const ALERT_QUEUE_MAX = 6;
-const PARTICLE_MAX = 260;
+const PARTICLE_MAX = 90;
 
 const ARROW_EMOJI: Record<Direction, string> = { up: '⬆️', down: '⬇️', left: '⬅️', right: '➡️' };
 
@@ -94,19 +94,21 @@ export class GameSession {
         const qty = ev.count > 1 ? ` x${ev.count}` : '';
         const image = GIFTS.find((g) => g.id === ev.giftId)?.image;
         const what = e.settings.giftEffects ? describeEffect(ev.effect, ev.count) : 'Obrigado pelo presente!';
-        const kind: AlertKind = ev.effect.kind === 'end' ? 'end' : ev.effect.kind === 'bombs' ? 'bomb' : 'gift';
-        const big = ev.effect.kind === 'end' || ev.effect.amount * ev.count >= 10;
+        const fx = ev.effect;
+        const kind: AlertKind = fx.end ? 'end' : fx.bombs > 0 && fx.apples === 0 ? 'bomb' : 'gift';
+        const big = fx.end || (fx.apples + fx.bombs) * ev.count >= 10;
+        const emoji = fx.end ? '🦁' : fx.bombs > 0 && fx.apples === 0 ? '💣' : '🍎';
         this.pushAlert({
           kind,
-          emoji: ev.effect.kind === 'bombs' ? '💣' : ev.effect.kind === 'end' ? '🌌' : '🍎',
+          emoji,
           image,
           title: `${ev.user} mandou ${ev.giftName}${qty}!`,
-          subtitle: ev.effect.kind === 'end' && e.settings.giftEffects ? 'A LIVE ENCERRA!' : what.charAt(0).toUpperCase() + what.slice(1) + '!',
+          subtitle: fx.end && e.settings.giftEffects ? 'A LIVE ENCERRA!' : what.charAt(0).toUpperCase() + what.slice(1) + '!',
           duration: big ? 3200 : 2600,
         });
-        this.sfx?.play(big ? 'bigGift' : ev.effect.kind === 'bombs' ? 'protected' : 'gift');
-        this.pushFeed(ev.effect.kind === 'bombs' ? '💣' : ev.effect.kind === 'end' ? '🌌' : '🍎', ev.user, `enviou ${ev.giftName}${qty} (${what})`, '#ffd166');
-        this.burst(this.canvasCenterX(), 330, big ? 60 : 24, ['#ff4fd8', '#ffd166', '#4fe3ff']);
+        this.sfx?.play(big ? 'bigGift' : fx.bombs > 0 ? 'protected' : 'gift');
+        this.pushFeed(emoji, ev.user, `enviou ${ev.giftName}${qty} (${what})`, '#ffd166');
+        this.burst(this.canvasCenterX(), 330, big ? 36 : 16, ['#ff4fd8', '#ffd166', '#4fe3ff']);
         return;
       }
       case 'follow': {

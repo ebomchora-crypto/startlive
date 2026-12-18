@@ -108,15 +108,25 @@ https://SEU-FRONT/overlay?ws=<URL do worker>&token=<token da overlay>
 | Zerar o jogo | Encher o tabuleiro inteiro mostra “🏆 ZEROU O JOGO!” e reinicia sozinho. Velocidade maior = rodada mais rápida. |
 | Maçã | +1 bloco e +1 ponto. **Maçã dourada** (a cada 100 likes): +5 pontos. |
 | Game over | Bater na parede ou no corpo encerra a rodada, mostra a pontuação, **espera 5 s e reinicia sozinho**. Toda rodada começa com uma contagem “Prepare-se” de 3 s (votos já valem). |
-| Presentes | Tabela no painel (com a arte oficial dos presentes): **Rosa** 1 🍎 · **Rosa mais cara** (“Rosa” de 10 moedas) 10 🍎 · **Fogos de artifício** 20 🍎 · **Perfume** 5 💣 · **Rosquinha** 10 💣 · **Chapéu e Bigode** 30 💣 · **Galáxia** = 🌌 “live encerrada”. Vale por unidade (combo ×3 = ×3). Presente fora da tabela = 1 🍎. Edite em `packages/shared/src/gifts.ts`. |
+| Presentes | Tabela no painel (arte oficial). O efeito vale pelas **moedas** do presente, por unidade (combo ×3 = ×3): 1 → 1 🍎 · 5 → 5 🍎 · 10 → 10 🍎 · 20 → 20 🍎 · 30 → 40 🍎 · 99 → 10 💣 · 199 → 25 💣 · 300 → 50 💣 · 500 → 50 🍎 + 50 💣 · 1000 → 100 🍎 + 25 💣 · 29.999 (Leão) → live encerrada. Sem valor = 1 🍎. O que não cabe no tabuleiro entra numa fila. Edite em `packages/shared/src/gifts.ts`. |
 | Bombas | Aparecem longe da cabeça, somem em 15 s e matam como a parede (vida/escudo salvam). Máx. 18% do tabuleiro. Maçãs extras: máx. 12%. |
 | Novo seguidor | Alerta de boas-vindas + **+1 vida extra** (máx. 3). Vida/escudo salvam de uma batida e viram a cobra para um lado livre. |
-| Galáxia | Para o jogo e mostra “LIVE ENCERRADA” com o nome de quem mandou. **Não encerra a live do TikTok de verdade** (isso é impossível por aqui). Use o botão **🔄 Reiniciar jogo** do painel para voltar. |
-| Ranking | Top 5 da sessão: +1 por comando vencedor e pontos por presente (1 por maçã/bomba, até 200; Galáxia 200). |
+| Leão | Para o jogo e mostra “LIVE ENCERRADA” com o nome de quem mandou. **Não encerra a live do TikTok de verdade** (impossível por aqui). Use **🔄 Reiniciar jogo** no painel para voltar. |
+| Ranking | Top 5 da sessão: +1 por comando vencedor e pontos por presente (1 por maçã/bomba, até 200; Leão 200). |
 | Placar | Pontos, tamanho, recorde da sessão e tempo da rodada. |
 
 > **Estado:** o jogo roda dentro da overlay. Recarregar a fonte no OBS zera recorde e ranking da sessão
 > (as configurações permanecem). É uma escolha de simplicidade do MVP.
+
+## Editor da tela (estilo Canva)
+
+No painel, clique em **🎨 Editar a tela**. Arraste e puxe os cantos para mover/redimensionar qualquer elemento (título, cartões, vidas, tabuleiro, presentes, ranking, eventos, alerta). No painel ao lado: mostrar/esconder, cores, transparência, borda, cantos, tamanho da letra, textos e colunas dos presentes. Dá para **adicionar textos, imagens (por link https) e caixas**, mudar a imagem de fundo e usar modelos prontos. A mudança vai para a live na hora e fica salva.
+
+## Dicas de desempenho e OBS
+
+- A overlay é leve: o que não muda fica em cache e a resolução se ajusta sozinha ao aparelho.
+- No OBS: fonte **Navegador**, largura 1080 e altura 1920 (ou 720×1280 para PC fraco), FPS 30.
+- Parâmetros opcionais no link: `&fps=20` (limite de quadros) e `&q=0.6` (resolução fixa de 0,3 a 1).
 
 ## Configurações (painel)
 

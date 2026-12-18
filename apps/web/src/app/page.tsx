@@ -21,6 +21,7 @@ import {
   type ServerMessage,
   type StatusInfo,
 } from '@startlive/shared';
+import { LayoutEditor } from '@/components/LayoutEditor';
 import { fakeChat, fakeUser, pick } from '@/lib/fake';
 import { DEFAULT_WORKER_URL, loadPanel, savePanel } from '@/lib/storage';
 import { WorkerClient } from '@/lib/ws-client';
@@ -141,7 +142,8 @@ export default function PanelPage() {
         } else if (msg.type === 'status') {
           setStatus(msg.status);
         } else if (msg.type === 'settings') {
-          setSettings(msg.settings);
+          // Este painel é a fonte das configurações: ignora o eco do worker (evita tremer ao arrastar no editor).
+          if (!localSettingsRef.current) setSettings(msg.settings);
         } else if (msg.type === 'event') {
           // Votos (comandos de direção) não entram no log.
           if (!(msg.event.type === 'comment' && msg.event.command)) {
@@ -169,6 +171,7 @@ export default function PanelPage() {
 
   // Altura da pré-visualização acompanha a altura da janela (proporção 9:16 fixa).
   const [previewH, setPreviewH] = useState(760);
+  const [mode, setMode] = useState<'live' | 'edit'>('live');
   useEffect(() => {
     const fit = () => {
       const byHeight = Math.min(840, window.innerHeight - 120);
@@ -225,6 +228,9 @@ export default function PanelPage() {
       <h1>🐍 StartLive — Cobrinha interativa</h1>
       <p className="sub">Painel de controle da sua live. Os espectadores comandam a cobra pelos comentários e presentes.</p>
 
+      {mode === 'edit' ? (
+        <LayoutEditor layout={settings.layout} settings={settings} height={Math.min(previewH, 820)} onChange={(layout) => updateSettings({ layout })} onClose={() => setMode('live')} />
+      ) : (
       <div className="grid">
         <div className="col">
           {/* ---------------- Começar (3 passos) ---------------- */}
@@ -385,6 +391,7 @@ export default function PanelPage() {
 
         <div className="col">
           {/* ---------------- Preview (fixa na tela) ---------------- */}
+          <button type="button" className="big" onClick={() => setMode('edit')}>🎨 Editar a tela (como no Canva)</button>
           <section className="card preview-card">
             <h2>Pré-visualização</h2>
             {overlayUrl ? (
@@ -400,7 +407,7 @@ export default function PanelPage() {
           <section className="card">
             <h2>Presentes → efeitos</h2>
             <p className="hint" style={{ marginBottom: 10 }}>
-              Vale por unidade: combo de 3 rosas = +3 maçãs. Presente fora da tabela dá +1 maçã. Bombas somem sozinhas em 15 s e matam como a parede.
+              Vale por unidade: combo de 3 rosas = +3 maçãs. O efeito vale pelas moedas do presente (qualquer presente cai na faixa mais próxima); presente sem valor dá +1 maçã. Maçãs e bombas que não cabem no tabuleiro esperam na fila. Bombas somem sozinhas em 15 s e matam como a parede.
             </p>
             <div className="gifttable">
               {GIFTS.map((g) => (
@@ -408,12 +415,12 @@ export default function PanelPage() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={g.image} alt={g.label} width={48} height={48} />
                   <div className="gname"><b>{g.label}</b><span>{g.coins.toLocaleString('pt-BR')} moeda{g.coins === 1 ? '' : 's'}</span></div>
-                  <div className={`geffect ${g.effect.kind}`}>{g.effect.kind === 'apples' ? '🍎' : g.effect.kind === 'bombs' ? '💣' : '🌌'} {describeEffect(g.effect)}</div>
+                  <div className={`geffect ${g.effect.end ? 'end' : g.effect.bombs > 0 && g.effect.apples === 0 ? 'bombs' : 'apples'}`}>{g.effect.end ? '🦁' : g.effect.apples > 0 && g.effect.bombs > 0 ? '🍎💣' : g.effect.bombs > 0 ? '💣' : '🍎'} {describeEffect(g.effect)}</div>
                 </div>
               ))}
             </div>
             <p className="hint" style={{ marginTop: 8 }}>
-              Imagens: arte oficial dos presentes do TikTok (via tik.tools). “Rosa mais cara” = o presente “Rosa” de 10 moedas; a Galáxia só para o jogo e mostra “live encerrada” (não encerra a live do TikTok de verdade). Para trocar os efeitos, edite <code>packages/shared/src/gifts.ts</code>.
+              Imagens: arte oficial dos presentes do TikTok (via tik.tools). O Leão só encerra a tela do jogo (“live encerrada”); ele não encerra a live do TikTok de verdade. Para trocar os efeitos, edite <code>packages/shared/src/gifts.ts</code>.
             </p>
           </section>
 
@@ -449,7 +456,7 @@ export default function PanelPage() {
               ))}
             </div>
             <div className="row" style={{ marginTop: 8 }}>
-              <button className="sim" disabled={!linkReady} onClick={() => clientRef.current?.send({ type: 'reset' })}>🔄 Reiniciar jogo (depois da Galáxia)</button>
+              <button className="sim" disabled={!linkReady} onClick={() => clientRef.current?.send({ type: 'reset' })}>🔄 Reiniciar jogo (depois do Leão)</button>
               <button
                 className="sim"
                 disabled={!linkReady}
@@ -475,6 +482,7 @@ export default function PanelPage() {
           </section>
         </div>
       </div>
+      )}
     </main>
   );
 }

@@ -30,7 +30,7 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
-const MAX_PAYLOAD = 8 * 1024;
+const MAX_PAYLOAD = 64 * 1024; // cabe o layout completo da tela (editor visual)
 
 export function startServer(opts: ServerOptions): Promise<RunningServer> {
   let settings = sanitizeSettings(opts.initialSettings);

@@ -1,5 +1,5 @@
 import { BOARD_PRESETS, type GameSettings } from '../config';
-import type { GiftEffect } from '../gifts';
+import { giftPoints, type GiftEffect } from '../gifts';
 import { DELTA, DIRECTIONS, OPPOSITE, type Direction, type Point } from '../types';
 
 export type AppleKind = 'normal' | 'golden';
@@ -49,12 +49,16 @@ export const SHIELD_EFFECT_MS = 30_000;
 export const BOMB_LIFE_MS = 15_000;
 export const BOMB_MIN_DISTANCE = 4;
 /** Limites por tabuleiro (fração das casas) para um presente/combo não lotar o jogo. */
-export const MAX_APPLE_FRACTION = 0.12;
+export const MAX_APPLE_FRACTION = 0.2;
 export const MAX_BOMB_FRACTION = 0.18;
 export const MAX_GOLDEN_ON_BOARD = 3;
 export const INITIAL_LENGTH = 3;
 const CONTRIB_COMMAND = 1;
 const MAX_GIFT_POINTS = 200;
+/** Fila de maçãs/bombas de presentes que ainda não couberam no tabuleiro. */
+const MAX_PENDING = 400;
+const BOMBS_PER_FLUSH_GIFT = 12;
+const BOMBS_PER_TICK = 2;
 
 function emptyCounts(): Record<Direction, number> {
   return { up: 0, down: 0, left: 0, right: 0 };
@@ -112,6 +116,9 @@ export class SnakeEngine {
   roundEndsAt: number | null = null;
   lastVote: VoteResult | null = null;
   pendingDir: Direction | null = null;
+  /** Maçãs/bombas de presentes esperando espaço no tabuleiro. */
+  pendingApples = 0;
+  pendingBombs = 0;
   pendingVoters: string[] = [];
 
   /** Relógio interno do motor (ms), avança só em playing. */
@@ -216,27 +223,28 @@ export class SnakeEngine {
     this.alpha = this.phase === 'playing' ? Math.min(1, this.acc / this.stepMs) : 1;
   }
 
-  /** Presente: aplica o efeito da tabela (maçãs, bombas ou fim da live) multiplicado pela quantidade. */
+  /** Presente: aplica o efeito da tabela (maçãs, bombas, as duas ou fim da live) multiplicado pela quantidade. */
   gift(user: string, effect: GiftEffect, count = 1): void {
     const n = Math.max(1, Math.min(9999, Math.floor(count)));
-    const total = effect.kind === 'end' ? 1 : effect.amount * n;
-    this.addContribution(user, effect.kind === 'end' ? MAX_GIFT_POINTS : Math.min(MAX_GIFT_POINTS, total));
+    this.addContribution(user, giftPoints(effect, n, MAX_GIFT_POINTS));
     if (!this.settings.giftEffects || this.phase !== 'playing') return;
 
-    if (effect.kind === 'apples') {
-      const added = this.spawnApples(total);
-      if (added > 0) this.fx.push({ type: 'apples', amount: added, user });
-    } else if (effect.kind === 'bombs') {
-      const added = this.spawnBombs(total);
-      if (added > 0) this.fx.push({ type: 'bombs', amount: added, user });
-    } else {
+    if (effect.end) {
       this.phase = 'ended';
       this.endedBy = user;
       this.votes.clear();
       this.roundEndsAt = null;
       this.alpha = 1;
       this.fx.push({ type: 'live-ended', user });
+      return;
     }
+    // O que não cabe no tabuleiro agora fica na fila e entra aos poucos (nada se perde).
+    this.pendingApples = Math.min(MAX_PENDING, this.pendingApples + Math.max(0, effect.apples) * n);
+    this.pendingBombs = Math.min(MAX_PENDING, this.pendingBombs + Math.max(0, effect.bombs) * n);
+    const a = this.flushApples();
+    const b = this.flushBombs(BOMBS_PER_FLUSH_GIFT);
+    if (a > 0) this.fx.push({ type: 'apples', amount: a, user });
+    if (b > 0) this.fx.push({ type: 'bombs', amount: b, user });
   }
 
   /** Novo seguidor: +1 vida extra, no máximo 3. Retorna se ganhou vida. */
@@ -307,6 +315,8 @@ export class SnakeEngine {
     this.dir = 'right';
     this.apples = [];
     this.bombs = [];
+    this.pendingApples = 0;
+    this.pendingBombs = 0;
     this.endedBy = null;
     this.score = 0;
     this.shieldLeft = 0;
@@ -343,6 +353,8 @@ export class SnakeEngine {
       for (const b of this.bombs) b.life -= ms;
       this.bombs = this.bombs.filter((b) => b.life > 0);
     }
+    if (this.pendingApples > 0) this.flushApples();
+    if (this.pendingBombs > 0) this.flushBombs(BOMBS_PER_TICK);
 
     if (this.roundEndsAt !== null && this.clock >= this.roundEndsAt) this.closeVoteRound();
     this.step();
@@ -678,9 +690,27 @@ export class SnakeEngine {
     return free;
   }
 
+  private flushApples(): number {
+    if (this.pendingApples <= 0) return 0;
+    const added = this.spawnApples(this.pendingApples);
+    this.pendingApples -= added;
+    return added;
+  }
+
+  private flushBombs(max: number): number {
+    if (this.pendingBombs <= 0) return 0;
+    const added = this.spawnBombs(Math.min(max, this.pendingBombs));
+    this.pendingBombs -= added;
+    return added;
+  }
+
+  private get appleCap(): number {
+    return Math.max(3, Math.floor(this.cols * this.rows * MAX_APPLE_FRACTION));
+  }
+
   /** Espalha maçãs extras (respeitando o limite do tabuleiro). Retorna quantas apareceram. */
   private spawnApples(n: number): number {
-    const cap = Math.max(3, Math.floor(this.cols * this.rows * MAX_APPLE_FRACTION));
+    const cap = this.appleCap;
     let added = 0;
     while (added < n && this.apples.length < cap && this.spawnApple('normal')) added++;
     return added;

@@ -6,3 +6,4 @@ export * from './protocol';
 export * from './game/engine';
 export * from './gifts';
 export * from './theme';
+export * from './layout';

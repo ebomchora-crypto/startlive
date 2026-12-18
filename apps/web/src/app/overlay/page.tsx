@@ -10,7 +10,7 @@ import { WorkerClient } from '@/lib/ws-client';
 /**
  * Overlay para OBS / TikTok LIVE Studio.
  * URL: /overlay?ws=<url do worker>&token=<token da overlay>
- * Opcionais: &mute=1 (sem som) · &demo=1 (eventos falsos locais, sem worker) · &fps=30 (limite de quadros)
+ * Opcionais: &mute=1 (sem som) · &demo=1 (eventos falsos locais, sem worker) · &fps=30 (limite de quadros) · &q=0.3–1 (qualidade/resolução fixa; sem isso ajusta sozinho)
  */
 export default function OverlayPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -34,7 +34,14 @@ export default function OverlayPage() {
     const keepMuted = () => {
       if (mute) sfx.enabled = false;
     };
-    const renderer = new OverlayRenderer(canvas);
+    const qFixed = Number(q.get('q'));
+    const fixedScale = qFixed > 0 ? Math.min(1, Math.max(0.3, qFixed)) : null;
+    // Resolução automática: não desenha mais pixels do que a tela mostra, e baixa sozinha se o aparelho engasgar.
+    const cssW = () => canvas.clientWidth || window.innerWidth;
+    let scale = fixedScale ?? Math.min(1, Math.max(0.4, (cssW() * (window.devicePixelRatio || 1)) / 1080));
+    const renderer = new OverlayRenderer(canvas, scale);
+    let costSum = 0;
+    let costN = 0;
 
     let connected = false;
     let startedAt = performance.now();
@@ -83,8 +90,8 @@ export default function OverlayPage() {
         const ev: LiveEvent[] = [
           { type: 'comment', user, text: 'x', command: dirs[Math.floor(Math.random() * 4)]! },
         ];
-        if (n % 25 === 0) ev.push({ type: 'gift', user, giftName: 'Rosa', coins: 1, count: 1, giftId: 'rose', effect: { kind: 'apples', amount: 1 } });
-        if (n % 70 === 0) ev.push({ type: 'gift', user, giftName: 'Perfume', coins: 20, count: 1, giftId: 'perfume', effect: { kind: 'bombs', amount: 5 } });
+        if (n % 25 === 0) ev.push({ type: 'gift', user, giftName: 'Rosa', coins: 1, count: 1, giftId: 'rose', effect: { apples: 1, bombs: 0, end: false } });
+        if (n % 70 === 0) ev.push({ type: 'gift', user, giftName: 'Antena parabólica', coins: 300, count: 1, giftId: 'satellite-dish', effect: { apples: 0, bombs: 50, end: false } });
         if (n % 55 === 0) ev.push({ type: 'follow', user });
         if (n % 40 === 0) ev.push({ type: 'like', user, count: 100 });
         ev.forEach((e) => session.handleEvent(e));
@@ -107,7 +114,18 @@ export default function OverlayPage() {
       session.update(dt, now);
       if (!demo && client && !connected && now - startedAt > 2500) warning = 'Sem conexão com o worker. Verifique o link da overlay e se o worker está no ar.';
       else if (connected || demo) warning = null;
+      const t0 = performance.now();
       renderer.render(session, { warning });
+      costSum += performance.now() - t0;
+      if (++costN >= 60) {
+        const avg = costSum / costN;
+        costSum = 0;
+        costN = 0;
+        if (!fixedScale && avg > 1000 / fps * 0.6 && scale > 0.4) {
+          scale = Math.max(0.4, scale - 0.15);
+          renderer.setScale(scale);
+        }
+      }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);

@@ -1,3 +1,4 @@
+import { DEFAULT_LAYOUT, sanitizeLayout, type Layout } from './layout';
 import { DEFAULT_THEME, sanitizeTheme, type Theme } from './theme';
 
 export type BoardSize = 'small' | 'medium' | 'large';
@@ -23,6 +24,8 @@ export interface GameSettings {
   autopilot: Autopilot;
   /** Cores, modelo da cobra e título. */
   theme: Theme;
+  /** Posição, tamanho e estilo de cada elemento da tela (editor visual). */
+  layout: Layout;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -33,6 +36,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   giftEffects: true,
   autopilot: 'full',
   theme: DEFAULT_THEME,
+  layout: DEFAULT_LAYOUT,
 };
 
 export const SETTINGS_LIMITS = {
@@ -59,6 +63,7 @@ export function sanitizeSettings(input: unknown): GameSettings {
     sound: typeof o.sound === 'boolean' ? o.sound : d.sound,
     giftEffects: typeof o.giftEffects === 'boolean' ? o.giftEffects : d.giftEffects,
     theme: sanitizeTheme(o.theme),
+    layout: sanitizeLayout(o.layout),
     autopilot: o.autopilot === 'off' || o.autopilot === 'safe' || o.autopilot === 'full' ? o.autopilot : d.autopilot,
   };
 }
