@@ -7,6 +7,9 @@ const K = {
   settings: 'startlive.settings',
 };
 
+/** Token padrão do painel (a pedido do dono). Quem abrir o site já entra conectado: troque o ADMIN_TOKEN no Render se quiser restringir. */
+const DEFAULT_ADMIN_TOKEN = process.env.NEXT_PUBLIC_ADMIN_TOKEN || '1M529CgUORyriPhz0ouZNbM1D4KSL9F4';
+
 const HOSTED_WORKER_URL = 'wss://startlive-worker.onrender.com';
 
 /** Endereço do worker: variável de ambiente > localhost (rodando local) > worker hospedado (celular, outro PC). */
@@ -48,7 +51,7 @@ export function loadPanel(): SavedPanel {
   }
   return {
     workerUrl: get(K.workerUrl) || DEFAULT_WORKER_URL,
-    adminToken: get(K.adminToken) || '',
+    adminToken: get(K.adminToken) || DEFAULT_ADMIN_TOKEN,
     username: get(K.username) || '',
     settings,
   };
