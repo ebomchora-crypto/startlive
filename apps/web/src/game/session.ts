@@ -70,7 +70,7 @@ export class GameSession {
     settings: GameSettings = DEFAULT_SETTINGS,
     private sfx?: Sfx,
   ) {
-    this.engine = new SnakeEngine({ settings });
+    this.engine = new SnakeEngine({ settings, humanTiming: true });
     this.sfx && (this.sfx.enabled = settings.sound);
   }
 

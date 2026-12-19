@@ -20,6 +20,9 @@ import {
   type RawLiveEvent,
   type ServerMessage,
   type StatusInfo,
+  VIDEO_MODES,
+  VIDEO_MODE_IDS,
+  type VideoModeId,
 } from '@startlive/shared';
 import { LayoutEditor } from '@/components/LayoutEditor';
 import { fakeChat, fakeUser, pick } from '@/lib/fake';
@@ -91,6 +94,7 @@ export default function PanelPage() {
   const [copied, setCopied] = useState(false);
   const [music, setMusic] = useState('');
   const [musicVol, setMusicVol] = useState(40);
+  const [video, setVideo] = useState<{ mode: VideoModeId | ''; src: string; sound: boolean; x: number; y: number; w: number; h: number }>({ mode: '', src: '', sound: false, x: 40, y: 20, w: 500, h: 280 });
   const [origin, setOrigin] = useState('');
 
   const clientRef = useRef<WorkerClient | null>(null);
@@ -235,8 +239,17 @@ export default function PanelPage() {
     try {
       setMusic(localStorage.getItem('startlive.music') ?? '');
       setMusicVol(Number(localStorage.getItem('startlive.musicVol') ?? 40) || 40);
+      const v = localStorage.getItem('startlive.video');
+      if (v) setVideo((cur) => ({ ...cur, ...(JSON.parse(v) as object) }));
     } catch {}
   }, []);
+  const saveVideo = (patch: Partial<typeof video>) => {
+    const next = { ...video, ...patch };
+    setVideo(next);
+    try {
+      localStorage.setItem('startlive.video', JSON.stringify(next));
+    } catch {}
+  };
   const saveMusic = (url: string, vol: number) => {
     setMusic(url);
     setMusicVol(vol);
@@ -250,8 +263,12 @@ export default function PanelPage() {
     if (!overlayToken || !origin) return '';
     const ws = encodeURIComponent(workerUrl.trim().replace(/\/+$/, ''));
     const yt = music.trim() ? `&yt=${encodeURIComponent(music.trim())}&yv=${musicVol}` : '';
-    return `${origin}/overlay?ws=${ws}&token=${overlayToken}${yt}`;
-  }, [overlayToken, origin, workerUrl, music, musicVol]);
+    const vd = video.mode
+      ? `&vm=${video.mode}&vid=${encodeURIComponent(video.src.trim())}&vs=${video.sound ? 1 : 0}` +
+        (video.mode === 'livre' ? `&vx=${video.x}&vy=${video.y}&vw=${video.w}&vh=${video.h}` : '')
+      : '';
+    return `${origin}/overlay?ws=${ws}&token=${overlayToken}${yt}${vd}`;
+  }, [overlayToken, origin, workerUrl, music, musicVol, video]);
 
   const copy = async () => {
     if (!overlayUrl) return;
@@ -410,6 +427,38 @@ export default function PanelPage() {
           </div>
           <div className={`tab${tab === 'look' ? ' on' : ''}`}>
           <section className="card">
+            <h2>📺 Vídeo na tela da live</h2>
+            <p className="hint">Mostra um vídeo junto do jogo (ex.: ½ tela vídeo, ½ tela cobrinha). Depois de mudar, copie o link do jogo de novo no OBS/LIVE Studio.</p>
+            <label>Layout
+              <select value={video.mode} onChange={(e) => saveVideo({ mode: e.target.value as VideoModeId | '' })}>
+                <option value="">Sem vídeo (só o jogo)</option>
+                {VIDEO_MODE_IDS.map((m) => (
+                  <option key={m} value={m}>{VIDEO_MODES[m].label}</option>
+                ))}
+              </select>
+            </label>
+            {video.mode && (
+              <>
+                <input type="text" placeholder="Link do YouTube ou de um vídeo .mp4 (https://...)" value={video.src === 'cam' || video.src === 'tela' ? '' : video.src} onChange={(e) => saveVideo({ src: e.target.value })} />
+                <div className="row">
+                  <button type="button" className={video.src === 'cam' ? 'big' : 'ghost'} onClick={() => saveVideo({ src: 'cam' })}>📷 Câmera</button>
+                  <button type="button" className={video.src === 'tela' ? 'big' : 'ghost'} onClick={() => saveVideo({ src: 'tela' })}>🖥️ Compartilhar tela (PC)</button>
+                </div>
+                <label className="check"><input type="checkbox" checked={video.sound} onChange={(e) => saveVideo({ sound: e.target.checked })} /> Tocar o som do vídeo</label>
+                {video.mode === 'livre' && (
+                  <div className="row">
+                    {(['x', 'y', 'w', 'h'] as const).map((k) => (
+                      <label key={k}>{k === 'x' ? 'Esquerda' : k === 'y' ? 'Topo' : k === 'w' ? 'Largura' : 'Altura'}
+                        <input type="number" min={0} max={1920} value={video[k]} onChange={(e) => saveVideo({ [k]: Number(e.target.value) })} />
+                      </label>
+                    ))}
+                  </div>
+                )}
+                <p className="hint">Dica: no PC, "Compartilhar tela" mostra o que está rodando no seu computador. No celular use o link do vídeo ou a câmera.</p>
+              </>
+            )}
+          </section>
+          <section className="card">
             <h2>🎵 Música de fundo (YouTube)</h2>
             <p className="hint">Cole o link de um vídeo ou playlist do YouTube. Toca em loop atrás do jogo. Depois de colar, copie o link do jogo de novo no OBS/LIVE Studio.</p>
             <input type="text" placeholder="https://www.youtube.com/watch?v=..." value={music} onChange={(e) => saveMusic(e.target.value, musicVol)} />
@@ -533,7 +582,7 @@ export default function PanelPage() {
           {showPreview && (
             overlayUrl ? (
               <div className="preview-wrap" style={{ width: Math.round(previewH * 0.5625), height: previewH }}>
-                <iframe title="Pré-visualização da overlay" allow="autoplay" src={`${overlayUrl}&fps=60`} style={{ width: Math.round(previewH * 0.5625), height: previewH }} />
+                <iframe title="Pré-visualização da overlay" allow="autoplay; camera; display-capture" src={`${overlayUrl}&fps=60`} style={{ width: Math.round(previewH * 0.5625), height: previewH }} />
               </div>
             ) : (
               <p className="msg">Conecte ao worker (aba 🔌 Conectar) para ver a tela da live aqui.</p>

@@ -75,6 +75,8 @@ export interface EngineOptions {
   rng?: () => number;
   /** Duração da contagem inicial de cada rodada. Padrão: READY_DELAY_MS. */
   readyMs?: number;
+  /** Ritmo levemente irregular entre os passos (parece gente jogando). Desligado por padrão para manter os testes exatos. */
+  humanTiming?: boolean;
 }
 
 export class SnakeEngine {
@@ -130,6 +132,10 @@ export class SnakeEngine {
   private growPending = 0;
   /** Passos desde a última maçã (detecta laços do piloto). */
   private stepsSinceEat = 0;
+  private humanTiming = false;
+  private jitter = 1;
+  /** Passos em que o "jogador" ainda não reagiu à maçã nova (segue reto). */
+  private hesitate = 0;
   private likeCounter = 0;
   private voteSeq = 0;
   /** Até esse instante (relógio do motor) a direção votada pelo chat tem prioridade sobre a IA. */
@@ -143,6 +149,7 @@ export class SnakeEngine {
     this.settings = opts.settings;
     this.rng = opts.rng ?? Math.random;
     this.readyMs = opts.readyMs ?? READY_DELAY_MS;
+    this.humanTiming = opts.humanTiming ?? false;
     this.resetRound(false);
   }
 
@@ -152,7 +159,7 @@ export class SnakeEngine {
 
   /** Tempo de um passo em ms, considerando o turbo. */
   get stepMs(): number {
-    const base = 1000 / this.settings.speed;
+    const base = (1000 / this.settings.speed) * this.jitter;
     return this.speedLeft > 0 ? base / SPEED_EFFECT_FACTOR : base;
   }
 
@@ -218,6 +225,7 @@ export class SnakeEngine {
       const ms = this.stepMs;
       this.acc -= ms;
       this.tick(ms);
+      if (this.humanTiming) this.jitter = 0.9 + this.rng() * 0.2;
     }
     if (guard >= 40) this.acc = 0;
     this.alpha = this.phase === 'playing' ? Math.min(1, this.acc / this.stepMs) : 1;
@@ -540,11 +548,17 @@ export class SnakeEngine {
     };
     const toward = DIRECTIONS.filter((d) => d !== OPPOSITE[this.dir] && safe.has(d) && closer(d));
     if (toward.length === 0) return null;
+    // Acabou de comer ou a maçã é nova: demora uns passos para "enxergar" e reagir, seguindo reto.
+    if (this.stepsSinceEat === 0 && this.hesitate === 0 && this.rng() < 0.55) this.hesitate = 1 + Math.floor(this.rng() * 3);
+    if (this.hesitate > 0) {
+      this.hesitate--;
+      if (safe.has(this.dir)) return this.dir;
+    }
     if (toward.includes(this.dir)) return this.dir; // reto enquanto aproxima
     // Alinhado no eixo atual: às vezes passa do ponto de virar (dá a voltinha de quem reage atrasado).
     const along = this.dir === 'left' || this.dir === 'right' ? dx : dy;
     const across = this.dir === 'left' || this.dir === 'right' ? dy : dx;
-    if (along === 0 && Math.abs(across) >= 2 && safe.has(this.dir) && this.rng() < 0.18) return this.dir;
+    if (along === 0 && Math.abs(across) >= 2 && safe.has(this.dir) && this.rng() < 0.25) return this.dir;
     if (toward.length === 1) return toward[0]!;
     // Dois jeitos de se aproximar: costuma resolver primeiro o eixo mais longe.
     const horiz = toward.filter((d) => d === 'left' || d === 'right');

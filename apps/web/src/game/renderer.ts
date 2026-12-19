@@ -842,8 +842,16 @@ export class OverlayRenderer {
 
   private strokePath(ctx: Ctx, pts: { x: number; y: number }[], ox = 0, oy = 0): void {
     ctx.beginPath();
-    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x + ox, p.y + oy) : ctx.lineTo(p.x + ox, p.y + oy)));
-    if (pts.length === 1) ctx.lineTo(pts[0]!.x + ox + 0.01, pts[0]!.y + oy);
+    const n = pts.length;
+    ctx.moveTo(pts[0]!.x + ox, pts[0]!.y + oy);
+    if (n === 1) ctx.lineTo(pts[0]!.x + ox + 0.01, pts[0]!.y + oy);
+    // Curvas suaves nas viradas (em vez de cantos retos de robô): passa pelo meio de cada trecho.
+    for (let i = 1; i < n - 1; i++) {
+      const p = pts[i]!;
+      const q = pts[i + 1]!;
+      ctx.quadraticCurveTo(p.x + ox, p.y + oy, (p.x + q.x) / 2 + ox, (p.y + q.y) / 2 + oy);
+    }
+    if (n > 1) ctx.lineTo(pts[n - 1]!.x + ox, pts[n - 1]!.y + oy);
     ctx.stroke();
   }
 

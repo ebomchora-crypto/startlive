@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { DEFAULT_SETTINGS, sanitizeSettings, type Direction, type LiveEvent } from '@startlive/shared';
+import { DEFAULT_SETTINGS, applyVideoMode, isVideoMode, parseVideoSource, sanitizeSettings, type Direction, type GameSettings, type LiveEvent } from '@startlive/shared';
 import { OverlayRenderer } from '@/game/renderer';
 import { Sfx } from '@/game/sfx';
 import { GameSession } from '@/game/session';
@@ -28,8 +28,16 @@ export default function OverlayPage() {
     const fps = Math.min(60, Math.max(5, Number(q.get('fps')) || 60));
     const demo = q.get('demo') === '1';
 
+    // Vídeo na tela (&vm=modo &vid=link|cam|tela &vs=1 som &vx/vy/vw/vh no modo livre): reorganiza o jogo ao redor dele.
+    const vmRaw = q.get('vm');
+    const vmode = isVideoMode(vmRaw) ? vmRaw : null;
+    const vsrc = vmode ? parseVideoSource(q.get('vid') ?? '') : null;
+    const free = { x: Number(q.get('vx')), y: Number(q.get('vy')), w: Number(q.get('vw')), h: Number(q.get('vh')) };
+    const videoRect = vmode ? applyVideoMode(DEFAULT_SETTINGS.layout, vmode, free).rect : null;
+    const withVideo = (s: GameSettings): GameSettings => (vmode ? { ...s, layout: applyVideoMode(s.layout, vmode, free).layout } : s);
+
     const sfx = new Sfx();
-    const session = new GameSession(DEFAULT_SETTINGS, sfx);
+    const session = new GameSession(withVideo(DEFAULT_SETTINGS), sfx);
     if (mute) sfx.enabled = false;
     const keepMuted = () => {
       if (mute) sfx.enabled = false;
@@ -65,7 +73,7 @@ export default function OverlayPage() {
           },
           onMessage: (msg) => {
             if (msg.type === 'hello' || msg.type === 'settings') {
-              session.applySettings(sanitizeSettings(msg.settings));
+              session.applySettings(withVideo(sanitizeSettings(msg.settings)));
               keepMuted();
             } else if (msg.type === 'event') {
               session.handleEvent(msg.event);
@@ -138,6 +146,85 @@ export default function OverlayPage() {
       }
     }
 
+    // Caixa do vídeo: fica por cima do canvas, na área reservada pelo modo escolhido.
+    let vbox: HTMLDivElement | null = null;
+    const place = () => {
+      if (!vbox || !videoRect) return;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const sc = Math.min(vw / 1080, vh / 1920);
+      const ox = (vw - 1080 * sc) / 2;
+      const oy = (vh - 1920 * sc) / 2;
+      const w = videoRect.w * sc;
+      const h = videoRect.h * sc;
+      Object.assign(vbox.style, { left: `${ox + videoRect.x * sc}px`, top: `${oy + videoRect.y * sc}px`, width: `${w}px`, height: `${h}px` });
+      const inner = vbox.firstElementChild as HTMLElement | null;
+      if (inner?.dataset.ar === '16:9') {
+        // "cover" para o iframe do YouTube: preenche a caixa cortando as sobras.
+        const iw = Math.max(w, (h * 16) / 9);
+        const ih = (iw * 9) / 16;
+        Object.assign(inner.style, { width: `${iw}px`, height: `${ih}px`, left: `${(w - iw) / 2}px`, top: `${(h - ih) / 2}px` });
+      }
+    };
+    if (vmode && videoRect) {
+      vbox = document.createElement('div');
+      vbox.style.cssText = 'position:fixed;overflow:hidden;background:#000;border-radius:14px;border:2px solid rgba(255,255,255,.35);z-index:5;';
+      const sound = q.get('vs') === '1';
+      const note = (t: string) => {
+        const d = document.createElement('div');
+        d.textContent = t;
+        d.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:12px;color:#fff;font:600 14px system-ui;background:#1a1240';
+        vbox!.replaceChildren(d);
+        return d;
+      };
+      const useStream = (stream: MediaStream) => {
+        const v = document.createElement('video');
+        v.srcObject = stream;
+        v.autoplay = true;
+        v.muted = true;
+        v.playsInline = true;
+        v.style.cssText = 'width:100%;height:100%;object-fit:cover';
+        vbox!.replaceChildren(v);
+      };
+      if (!vsrc) note('📺 Cole um link de vídeo (YouTube ou .mp4) no painel');
+      else if (vsrc.kind === 'youtube') {
+        const f = document.createElement('iframe');
+        f.dataset.ar = '16:9';
+        const base = vsrc.id ? `https://www.youtube.com/embed/${vsrc.id}` : 'https://www.youtube.com/embed';
+        const loop = vsrc.list ? `list=${vsrc.list}&loop=1` : `loop=1&playlist=${vsrc.id}`;
+        f.src = `${base}?autoplay=1&mute=${sound ? 0 : 1}&controls=0&playsinline=1&rel=0&modestbranding=1&${loop}`;
+        f.allow = 'autoplay; encrypted-media';
+        f.style.cssText = 'position:absolute;border:0;pointer-events:none';
+        vbox.appendChild(f);
+      } else if (vsrc.kind === 'file') {
+        const v = document.createElement('video');
+        v.src = vsrc.url;
+        v.autoplay = true;
+        v.loop = true;
+        v.muted = !sound;
+        v.playsInline = true;
+        v.style.cssText = 'width:100%;height:100%;object-fit:cover';
+        v.onerror = () => note('Não consegui abrir esse vídeo. Use um link https direto de .mp4.');
+        vbox.appendChild(v);
+      } else if (vsrc.kind === 'camera') {
+        note('📷 Liberando a câmera…');
+        navigator.mediaDevices
+          ?.getUserMedia({ video: { facingMode: 'user' }, audio: false })
+          .then(useStream)
+          .catch(() => note('Sem permissão para a câmera (ou o aparelho não tem).'));
+      } else {
+        const d = note('🖥️ Toque aqui para compartilhar a tela');
+        d.style.cursor = 'pointer';
+        d.onclick = () => {
+          if (!navigator.mediaDevices?.getDisplayMedia) return void note('Este navegador não permite compartilhar a tela. Use no PC.');
+          navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }).then(useStream).catch(() => note('Compartilhamento cancelado. Toque para tentar de novo.'));
+        };
+      }
+      document.body.appendChild(vbox);
+      place();
+      window.addEventListener('resize', place);
+    }
+
     const unlock = () => {
       ytCmd('playVideo');
       sfx.unlock();
@@ -186,6 +273,8 @@ export default function OverlayPage() {
       clearInterval(hintTimer);
       hint.remove();
       ytFrame?.remove();
+      vbox?.remove();
+      window.removeEventListener('resize', place);
       window.removeEventListener('touchend', unlock);
       window.removeEventListener('click', unlock);
       window.removeEventListener('pointerdown', unlock);
