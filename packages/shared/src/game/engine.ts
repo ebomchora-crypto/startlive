@@ -549,10 +549,15 @@ export class SnakeEngine {
     const toward = DIRECTIONS.filter((d) => d !== OPPOSITE[this.dir] && safe.has(d) && closer(d));
     if (toward.length === 0) return null;
     // Acabou de comer ou a maçã é nova: demora uns passos para "enxergar" e reagir, seguindo reto.
-    if (this.stepsSinceEat === 0 && this.hesitate === 0 && this.rng() < 0.55) this.hesitate = 1 + Math.floor(this.rng() * 3);
+    if (this.stepsSinceEat === 0 && this.hesitate === 0 && this.rng() < 0.7) this.hesitate = 1 + Math.floor(this.rng() * 4);
     if (this.hesitate > 0) {
       this.hesitate--;
       if (safe.has(this.dir)) return this.dir;
+    }
+    // De vez em quando "erra" a maçã: passa do lado dela em vez de pegar (parece gente, não robô).
+    if (manh === 1 && this.rng() < 0.3) {
+      const miss = DIRECTIONS.filter((d) => d !== OPPOSITE[this.dir] && safe.has(d) && !closer(d));
+      if (miss.length) return miss[Math.floor(this.rng() * miss.length)]!;
     }
     if (toward.includes(this.dir)) return this.dir; // reto enquanto aproxima
     // Alinhado no eixo atual: às vezes passa do ponto de virar (dá a voltinha de quem reage atrasado).

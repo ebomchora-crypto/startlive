@@ -579,11 +579,40 @@ export class OverlayRenderer {
     g.clip();
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
+        const px = pad + x * cell;
+        const py = pad + y * cell;
         g.fillStyle = (x + y) % 2 === 0 ? th.boardColor1 : th.boardColor2;
-        g.fillRect(pad + x * cell, pad + y * cell, cell, cell);
+        g.fillRect(px, py, cell, cell);
+        // relevo de cada casa: luz em cima/esquerda, sombra embaixo/direita
+        g.fillStyle = 'rgba(255,255,255,0.07)';
+        g.fillRect(px, py, cell, 2);
+        g.fillRect(px, py, 2, cell);
+        g.fillStyle = 'rgba(0,0,0,0.16)';
+        g.fillRect(px, py + cell - 2, cell, 2);
+        g.fillRect(px + cell - 2, py, 2, cell);
       }
     }
+    // vinheta (bordas mais escuras) e brilho de vidro em cima
+    const vg = g.createRadialGradient(pad + bw / 2, pad + bh / 2, Math.min(bw, bh) * 0.3, pad + bw / 2, pad + bh / 2, Math.max(bw, bh) * 0.75);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.45)');
+    g.fillStyle = vg;
+    g.fillRect(pad, pad, bw, bh);
+    const gl = g.createLinearGradient(0, pad, 0, pad + bh * 0.45);
+    gl.addColorStop(0, 'rgba(255,255,255,0.10)');
+    gl.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gl;
+    g.fillRect(pad, pad, bw, bh * 0.45);
     g.restore();
+    // moldura com relevo
+    g.strokeStyle = 'rgba(255,255,255,0.45)';
+    g.lineWidth = 2;
+    rr(g, 3, 3, cw - 6, ch - 6, be.radius + 14);
+    g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,0.35)';
+    g.lineWidth = 3;
+    rr(g, pad - 2, pad - 2, bw + 4, bh + 4, be.radius + 2);
+    g.stroke();
     this.boardLayer = c;
   }
 
@@ -785,18 +814,7 @@ export class OverlayRenderer {
       ctx.lineWidth = cell * 0.1;
       this.strokePath(ctx, pts);
     } else {
-      const grad = ctx.createLinearGradient(head.x, head.y, tail.x + 0.01, tail.y + 0.01);
-      grad.addColorStop(0, c1);
-      grad.addColorStop(1, c2);
-      ctx.strokeStyle = 'rgba(0,0,0,0.28)';
-      ctx.lineWidth = cell * 0.8;
-      this.strokePath(ctx, pts, 0, 4);
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = cell * 0.76;
-      this.strokePath(ctx, pts);
-      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-      ctx.lineWidth = cell * 0.24;
-      this.strokePath(ctx, pts, -cell * 0.14, -cell * 0.14);
+      this.drawSnake3D(ctx, pts, cell, c1, c2, s.now, e.dir, dead);
     }
 
     if (e.shieldLeft > 0 && !dead) {
@@ -809,10 +827,17 @@ export class OverlayRenderer {
     }
 
     const hr = cell * 0.46;
-    ctx.fillStyle = dead ? '#9a9ab8' : e.speedLeft > 0 ? '#ffd23f' : mix(th.snakeColor, '#ffffff', 0.35);
-    ctx.beginPath();
-    ctx.arc(head.x, head.y, hr, 0, Math.PI * 2);
-    ctx.fill();
+    const real = th.snakeStyle !== 'blocks' && th.snakeStyle !== 'dots' && th.snakeStyle !== 'neon';
+    const headColor = dead ? '#9a9ab8' : e.speedLeft > 0 ? '#ffd23f' : real ? c1 : mix(th.snakeColor, '#ffffff', 0.35);
+    if (real) {
+      const sp = this.sphere(headColor, cell);
+      ctx.drawImage(sp.canvas, head.x - hr * 1.12, head.y - hr * 1.05, hr * 2.24, hr * 2.1);
+    } else {
+      ctx.fillStyle = headColor;
+      ctx.beginPath();
+      ctx.arc(head.x, head.y, hr, 0, Math.PI * 2);
+      ctx.fill();
+    }
     const d = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[e.dir];
     const px = -d[1]!;
     const py = d[0]!;
@@ -834,6 +859,115 @@ export class OverlayRenderer {
         ctx.arc(ex + d[0]! * hr * 0.1, ey + d[1]! * hr * 0.1, hr * 0.13, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+  }
+
+  /** Esfera com luz de cima/esquerda (dá volume 3D); em cache por cor e tamanho. */
+  private sphere(rawColor: string, cell: number): Sprite {
+    const color = this.safeHex(rawColor);
+    const d = Math.max(8, Math.round(cell));
+    return this.sprite(`sph|${color}|${d}`, d, d, (g) => {
+      const r = d / 2;
+      const gr = g.createRadialGradient(r * 0.7, r * 0.6, r * 0.08, r, r, r);
+      gr.addColorStop(0, mix(color, '#ffffff', 0.7));
+      gr.addColorStop(0.25, mix(color, '#ffffff', 0.2));
+      gr.addColorStop(0.7, color);
+      gr.addColorStop(1, mix(color, '#000000', 0.55));
+      g.fillStyle = gr;
+      g.beginPath();
+      g.arc(r, r, r * 0.98, 0, Math.PI * 2);
+      g.fill();
+    });
+  }
+
+  private softShadow(cell: number): Sprite {
+    const d = Math.max(8, Math.round(cell));
+    return this.sprite(`shd|${d}`, d, d, (g) => {
+      const r = d / 2;
+      const gr = g.createRadialGradient(r, r, 0, r, r, r);
+      gr.addColorStop(0, 'rgba(0,0,0,0.55)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, d, d);
+    });
+  }
+
+  /** Corpo "3D": esferas sombreadas ao longo do caminho, afinando até a cauda, com sombra no chão, manchas e língua. */
+  private drawSnake3D(ctx: Ctx, pts: { x: number; y: number }[], cell: number, c1: string, c2: string, now: number, dir: string, dead: boolean): void {
+    const step = Math.max(1.5, cell * 0.09);
+    const samples: { x: number; y: number }[] = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i]!;
+      const b = pts[i + 1]!;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const n = Math.max(1, Math.round(len / step));
+      for (let k = 0; k < n; k++) samples.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+    }
+    samples.push(pts[pts.length - 1]!);
+    const N = samples.length;
+    const STEPS = 12;
+    const colors = Array.from({ length: STEPS }, (_, k) => mix(c1, c2, k / (STEPS - 1)));
+    const rad = (i: number) => cell * (0.42 - 0.16 * Math.pow(N <= 1 ? 0 : i / (N - 1), 1.6));
+
+    // sombra no tabuleiro
+    const sh = this.softShadow(cell);
+    ctx.globalAlpha = 0.55;
+    for (let i = N - 1; i >= 0; i -= 4) {
+      const p = samples[i]!;
+      const r = rad(i) * 1.35;
+      ctx.drawImage(sh.canvas, p.x - r + cell * 0.08, p.y - r + cell * 0.16, r * 2, r * 2);
+    }
+    ctx.globalAlpha = 1;
+    // língua (sai de tempos em tempos)
+    if (!dead && now % 2400 < 380 && N > 0) {
+      const d = ({ up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] } as Record<string, number[]>)[dir] ?? [1, 0];
+      const h = samples[0]!;
+      const out = cell * (0.55 + 0.12 * Math.sin(now / 30));
+      const tx = h.x + d[0]! * out;
+      const ty = h.y + d[1]! * out;
+      ctx.strokeStyle = '#ff3b5c';
+      ctx.lineWidth = Math.max(2, cell * 0.06);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(h.x, h.y);
+      ctx.lineTo(tx, ty);
+      ctx.lineTo(tx + d[0]! * cell * 0.12 - d[1]! * cell * 0.1, ty + d[1]! * cell * 0.12 + d[0]! * cell * 0.1);
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(tx + d[0]! * cell * 0.12 + d[1]! * cell * 0.1, ty + d[1]! * cell * 0.12 - d[0]! * cell * 0.1);
+      ctx.stroke();
+    }
+    // corpo como um tubo sombreado (camadas: sombra, cor, luz, brilho) — liso, sem "anéis"
+    const head = pts[0]!;
+    const tail = pts[pts.length - 1]!;
+    const grad = (a: string, b: string) => {
+      const g = ctx.createLinearGradient(head.x, head.y, tail.x + 0.01, tail.y + 0.01);
+      g.addColorStop(0, a);
+      g.addColorStop(1, b);
+      return g;
+    };
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = grad(mix(this.safeHex(c1), '#000000', 0.5), mix(this.safeHex(c2), '#000000', 0.5));
+    ctx.lineWidth = cell * 0.8;
+    this.strokePath(ctx, pts);
+    ctx.strokeStyle = grad(c1, c2);
+    ctx.lineWidth = cell * 0.66;
+    this.strokePath(ctx, pts, -cell * 0.02, -cell * 0.03);
+    ctx.strokeStyle = grad(mix(this.safeHex(c1), '#ffffff', 0.35), mix(this.safeHex(c2), '#ffffff', 0.3));
+    ctx.lineWidth = cell * 0.34;
+    this.strokePath(ctx, pts, -cell * 0.07, -cell * 0.09);
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = cell * 0.1;
+    this.strokePath(ctx, pts, -cell * 0.11, -cell * 0.14);
+    // manchas nas costas (padrão de cobra)
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    const every = Math.max(4, Math.round((cell * 0.9) / step));
+    for (let i = every; i < N - 2; i += every) {
+      const p = samples[i]!;
+      const r = rad(i) * 0.34;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, r * 1.3, r, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 

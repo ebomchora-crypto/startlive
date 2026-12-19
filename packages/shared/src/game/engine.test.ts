@@ -383,12 +383,12 @@ describe('piloto automático', () => {
     }
   });
 
-  it('modo full: segue a maçã pelo caminho mais curto (sem dar a volta pela borda)', () => {
+  it('modo full: vai atrás da maçã e pega em pouco tempo (mesmo errando às vezes, como gente)', () => {
     const e = make({ autopilot: 'full' });
     e.apples = [];
     e.placeApple(e.head.x + 4, e.head.y - 3);
-    e.advance(100 * 7 + 5);
-    expect(e.score).toBe(1); // 4 + 3 = 7 passos exatos
+    e.advance(100 * 40 + 5);
+    expect(e.score).toBeGreaterThanOrEqual(1); // caminho mínimo é 7 passos; com hesitação e erro, bem menos de 40
   });
 
   it('votos do chat têm prioridade quando a jogada é segura', () => {

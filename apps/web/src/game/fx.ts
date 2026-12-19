@@ -78,6 +78,29 @@ export class AmbientFx {
       ctx.drawImage(this.blob(color), cx - r, cy - r, r * 2, r * 2);
     });
 
+    // raios de luz girando devagar a partir do topo
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 7; i++) {
+      const ang = Math.PI / 2 + Math.sin(t * 0.15 + i * 0.9) * 0.9;
+      const spread = 0.05 + 0.02 * Math.sin(t * 0.5 + i);
+      ctx.globalAlpha = 0.035 + a.level * 0.05;
+      ctx.beginPath();
+      ctx.moveTo(W / 2, -60);
+      ctx.lineTo(W / 2 + Math.cos(ang - spread) * 2600, -60 + Math.sin(ang - spread) * 2600);
+      ctx.lineTo(W / 2 + Math.cos(ang + spread) * 2600, -60 + Math.sin(ang + spread) * 2600);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // bokeh: bolhas de luz subindo
+    for (let i = 0; i < 9; i++) {
+      const sp = 0.02 + (i % 4) * 0.008;
+      const y = H + 200 - ((t * sp * H + i * 410) % (H + 400));
+      const x = ((i * 389) % W) + Math.sin(t * 0.6 + i) * 60;
+      const r = 60 + (i % 3) * 40;
+      ctx.globalAlpha = 0.16 + 0.1 * Math.sin(t + i);
+      ctx.drawImage(this.blob(i % 2 ? th.snakeColor2 : th.frameColor2), x - r, y - r, r * 2, r * 2);
+    }
+
     if (!this.lite) {
       ctx.fillStyle = '#ffffff';
       for (const s of STARS) {

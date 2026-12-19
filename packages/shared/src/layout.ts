@@ -151,11 +151,11 @@ export function defaultLayout(): Layout {
       lives: el(40, 258, 300, 34),
       status: el(340, 258, 400, 34, { color: '#4fe3ff' }),
       golden: el(740, 258, 300, 34, { color: '#ffd166' }),
-      board: el(40, 300, 1000, 960, { radius: 18 }),
-      giftTitle: el(40, 1268, 1000, 40, { text: '🎁 MANDE UM PRESENTE E VEJA O QUE ACONTECE' }),
-      gifts: el(40, 1314, 1000, 352, { bg: '#0a0626', bgAlpha: 0.8, borderWidth: 3, radius: 20, cols: 6 }),
-      ranking: el(40, 1680, 490, 224, { bg: '#0a0626', bgAlpha: 0.78, border: '#ffd166', borderWidth: 3, radius: 26, color: '#ffd166', text: '🏆 TOP 5 AJUDANTES' }),
-      events: el(550, 1680, 490, 224, { bg: '#0a0626', bgAlpha: 0.78, border: '#4fe3ff', borderWidth: 3, radius: 26, color: '#4fe3ff', text: '📣 ÚLTIMOS EVENTOS' }),
+      board: el(30, 296, 1020, 1124, { radius: 18 }),
+      giftTitle: el(40, 1424, 1000, 36, { text: '🎁 MANDE UM PRESENTE E VEJA O QUE ACONTECE' }),
+      gifts: el(40, 1464, 1000, 290, { bg: '#0a0626', bgAlpha: 0.8, borderWidth: 3, radius: 20, cols: 6 }),
+      ranking: el(40, 1764, 490, 148, { bg: '#0a0626', bgAlpha: 0.78, border: '#ffd166', borderWidth: 3, radius: 26, color: '#ffd166', text: '🏆 TOP 5 AJUDANTES' }),
+      events: el(550, 1764, 490, 148, { bg: '#0a0626', bgAlpha: 0.78, border: '#4fe3ff', borderWidth: 3, radius: 26, color: '#4fe3ff', text: '📣 ÚLTIMOS EVENTOS' }),
       alert: el(60, 318, 960, 176, { bg: '#0c0728', bgAlpha: 0.94, borderWidth: 5, radius: 36 }),
     },
     custom: [],
@@ -252,6 +252,11 @@ export function sanitizeLayout(input: unknown): Layout {
   for (const id of ELEMENT_IDS) elements[id] = sanitizeElement(els[id], d.elements[id]);
   // O tabuleiro nunca some.
   elements.board.visible = true;
+  // Layout salvo com a posição antiga padrão (tabuleiro menor): passa para o novo tabuleiro maior.
+  const OLD: Partial<Record<ElementId, [number, number]>> = { board: [300, 960], giftTitle: [1268, 40], gifts: [1314, 352], ranking: [1680, 224], events: [1680, 224] };
+  if ((Object.keys(OLD) as ElementId[]).every((id) => elements[id].y === OLD[id]![0] && elements[id].h === OLD[id]![1])) {
+    for (const id of Object.keys(OLD) as ElementId[]) elements[id] = { ...elements[id], x: d.elements[id].x, y: d.elements[id].y, w: d.elements[id].w, h: d.elements[id].h };
+  }
 
   const custom: CustomElement[] = [];
   if (Array.isArray(o.custom)) {
