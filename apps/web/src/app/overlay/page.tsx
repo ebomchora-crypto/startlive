@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS, applyVideoMode, isVideoMode, parseVideoSource, saniti
 import { OverlayRenderer } from '@/game/renderer';
 import { Sfx } from '@/game/sfx';
 import { GameSession } from '@/game/session';
+import { MEDIA_ACCEPT, loadLocalMedia, saveLocalMedia, type LocalMedia } from '@/lib/localvideo';
 import { WorkerClient } from '@/lib/ws-client';
 
 /**
@@ -186,7 +187,48 @@ export default function OverlayPage() {
         v.style.cssText = 'width:100%;height:100%;object-fit:cover';
         vbox!.replaceChildren(v);
       };
-      if (!vsrc) note('📺 Cole um link de vídeo (YouTube ou .mp4) no painel');
+      let objUrl = '';
+      const showLocal = (m: LocalMedia) => {
+        if (objUrl) URL.revokeObjectURL(objUrl);
+        objUrl = URL.createObjectURL(m.blob);
+        const isImg = m.type.startsWith('image/');
+        const el = document.createElement(isImg ? 'img' : 'video') as HTMLImageElement & HTMLVideoElement;
+        el.src = objUrl;
+        el.style.cssText = 'width:100%;height:100%;object-fit:cover';
+        if (!isImg) {
+          el.autoplay = true;
+          el.loop = true;
+          el.muted = !sound;
+          el.playsInline = true;
+          el.onerror = () => pickLocal('Esse formato não abre aqui. Tente um .mp4 (H.264) ou .webm.');
+        }
+        const change = document.createElement('button');
+        change.textContent = '📁 Trocar';
+        change.style.cssText = 'position:absolute;left:6px;top:6px;z-index:2;opacity:0;transition:opacity .2s;padding:6px 10px;border-radius:8px;border:0;background:#ffd23f;font:700 12px system-ui';
+        vbox!.onmouseenter = () => (change.style.opacity = '1');
+        vbox!.onmouseleave = () => (change.style.opacity = '0');
+        change.onclick = () => pickLocal();
+        vbox!.replaceChildren(el, change);
+      };
+      const pickLocal = (msg = '📁 Toque aqui para escolher o vídeo (ou imagem) deste aparelho') => {
+        const d = note(msg);
+        d.style.cursor = 'pointer';
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = MEDIA_ACCEPT;
+        inp.onchange = async () => {
+          const f = inp.files?.[0];
+          if (!f) return;
+          await saveLocalMedia(f).catch(() => undefined);
+          showLocal({ blob: f, name: f.name, type: f.type });
+        };
+        d.onclick = () => inp.click();
+      };
+      if (!vsrc) note('📺 Escolha o vídeo no painel (link do YouTube, .mp4 ou arquivo)');
+      else if (vsrc.kind === 'local') {
+        note('Carregando vídeo…');
+        loadLocalMedia().then((m) => (m ? showLocal(m) : pickLocal()));
+      }
       else if (vsrc.kind === 'youtube') {
         const f = document.createElement('iframe');
         f.dataset.ar = '16:9';

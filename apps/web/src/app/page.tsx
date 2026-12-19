@@ -27,6 +27,7 @@ import {
 import { LayoutEditor } from '@/components/LayoutEditor';
 import { fakeChat, fakeUser, pick } from '@/lib/fake';
 import { DEFAULT_WORKER_URL, loadPanel, savePanel } from '@/lib/storage';
+import { MEDIA_ACCEPT, saveLocalMedia } from '@/lib/localvideo';
 import { WorkerClient } from '@/lib/ws-client';
 
 type LinkState = 'idle' | 'connecting' | 'open' | 'failed';
@@ -94,7 +95,7 @@ export default function PanelPage() {
   const [copied, setCopied] = useState(false);
   const [music, setMusic] = useState('');
   const [musicVol, setMusicVol] = useState(40);
-  const [video, setVideo] = useState<{ mode: VideoModeId | ''; src: string; sound: boolean; x: number; y: number; w: number; h: number }>({ mode: '', src: '', sound: false, x: 40, y: 20, w: 500, h: 280 });
+  const [video, setVideo] = useState<{ mode: VideoModeId | ''; src: string; sound: boolean; ver?: number; x: number; y: number; w: number; h: number }>({ mode: '', src: '', sound: false, x: 40, y: 20, w: 500, h: 280 });
   const [origin, setOrigin] = useState('');
 
   const clientRef = useRef<WorkerClient | null>(null);
@@ -243,6 +244,17 @@ export default function PanelPage() {
       if (v) setVideo((cur) => ({ ...cur, ...(JSON.parse(v) as object) }));
     } catch {}
   }, []);
+  const [fileName, setFileName] = useState('');
+  const pickFile = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      await saveLocalMedia(f);
+      setFileName(f.name);
+      saveVideo({ src: 'arquivo', ver: Date.now() });
+    } catch {
+      setFileName('Não consegui salvar esse arquivo (muito grande?)');
+    }
+  };
   const saveVideo = (patch: Partial<typeof video>) => {
     const next = { ...video, ...patch };
     setVideo(next);
@@ -264,7 +276,7 @@ export default function PanelPage() {
     const ws = encodeURIComponent(workerUrl.trim().replace(/\/+$/, ''));
     const yt = music.trim() ? `&yt=${encodeURIComponent(music.trim())}&yv=${musicVol}` : '';
     const vd = video.mode
-      ? `&vm=${video.mode}&vid=${encodeURIComponent(video.src.trim())}&vs=${video.sound ? 1 : 0}` +
+      ? `&vm=${video.mode}&vid=${encodeURIComponent(video.src.trim())}&vs=${video.sound ? 1 : 0}${video.ver ? `&vv=${video.ver}` : ''}` +
         (video.mode === 'livre' ? `&vx=${video.x}&vy=${video.y}&vw=${video.w}&vh=${video.h}` : '')
       : '';
     return `${origin}/overlay?ws=${ws}&token=${overlayToken}${yt}${vd}`;
@@ -439,11 +451,17 @@ export default function PanelPage() {
             </label>
             {video.mode && (
               <>
-                <input type="text" placeholder="Link do YouTube ou de um vídeo .mp4 (https://...)" value={video.src === 'cam' || video.src === 'tela' ? '' : video.src} onChange={(e) => saveVideo({ src: e.target.value })} />
+                <input type="text" placeholder="Link do YouTube ou de um vídeo .mp4 (https://...)" value={['cam', 'tela', 'arquivo'].includes(video.src) ? '' : video.src} onChange={(e) => saveVideo({ src: e.target.value })} />
                 <div className="row">
-                  <button type="button" className={video.src === 'cam' ? 'big' : 'ghost'} onClick={() => saveVideo({ src: 'cam' })}>📷 Câmera</button>
+                  <label className={`btn ${video.src === 'arquivo' ? 'big' : 'ghost'}`} style={{ cursor: 'pointer', display: 'inline-block', textAlign: 'center' }}>
+                    📁 Enviar vídeo/imagem do aparelho
+                    <input type="file" accept={MEDIA_ACCEPT} style={{ display: 'none' }} onChange={(e) => void pickFile(e.target.files?.[0])} />
+                  </label>
                   <button type="button" className={video.src === 'tela' ? 'big' : 'ghost'} onClick={() => saveVideo({ src: 'tela' })}>🖥️ Compartilhar tela (PC)</button>
                 </div>
+                {video.src === 'arquivo' && (
+                  <p className="hint">{fileName ? `✓ ${fileName} — ` : '✓ Arquivo salvo neste navegador — '}no <b>OBS</b>: clique com o botão direito na fonte do navegador → <b>Interagir</b> → escolha o arquivo lá (fica salvo). Formatos: .mp4, .webm, .mov, .mkv, imagens e GIF (depende do navegador).</p>
+                )}
                 <label className="check"><input type="checkbox" checked={video.sound} onChange={(e) => saveVideo({ sound: e.target.checked })} /> Tocar o som do vídeo</label>
                 {video.mode === 'livre' && (
                   <div className="row">
@@ -454,7 +472,7 @@ export default function PanelPage() {
                     ))}
                   </div>
                 )}
-                <p className="hint">Dica: no PC, "Compartilhar tela" mostra o que está rodando no seu computador. No celular use o link do vídeo ou a câmera.</p>
+                <p className="hint">Dica: "Compartilhar tela" mostra o que está rodando no seu PC. O arquivo enviado fica só no seu aparelho, não vai para a internet.</p>
               </>
             )}
           </section>

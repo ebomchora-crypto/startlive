@@ -108,12 +108,13 @@ export function parseYouTube(raw: string): { id: string; list: string } | null {
   return id || list ? { id, list } : null;
 }
 
-export type VideoSource = { kind: 'youtube'; id: string; list: string } | { kind: 'file'; url: string } | { kind: 'camera' } | { kind: 'screen' };
+export type VideoSource = { kind: 'youtube'; id: string; list: string } | { kind: 'file'; url: string } | { kind: 'camera' } | { kind: 'screen' } | { kind: 'local' };
 
 export function parseVideoSource(raw: string): VideoSource | null {
   const s = raw.trim();
   if (s === 'cam') return { kind: 'camera' };
   if (s === 'tela') return { kind: 'screen' };
+  if (s === 'arquivo') return { kind: 'local' };
   const yt = parseYouTube(s);
   if (yt) return { kind: 'youtube', ...yt };
   if (/^https:\/\/[^\s]+$/i.test(s) && s.length < 800) return { kind: 'file', url: s };

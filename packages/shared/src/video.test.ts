@@ -36,6 +36,7 @@ describe('fonte do vídeo', () => {
     expect(parseVideoSource('https://site.com/v.mp4')).toEqual({ kind: 'file', url: 'https://site.com/v.mp4' });
     expect(parseVideoSource('cam')).toEqual({ kind: 'camera' });
     expect(parseVideoSource('tela')).toEqual({ kind: 'screen' });
+    expect(parseVideoSource('arquivo')).toEqual({ kind: 'local' });
   });
   it('recusa javascript:, http e lixo', () => {
     expect(parseVideoSource('javascript:alert(1)')).toBeNull();
