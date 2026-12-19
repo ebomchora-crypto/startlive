@@ -10,7 +10,7 @@ import { WorkerClient } from '@/lib/ws-client';
 /**
  * Overlay para OBS / TikTok LIVE Studio.
  * URL: /overlay?ws=<url do worker>&token=<token da overlay>
- * Opcionais: &mute=1 (sem som) · &demo=1 (eventos falsos locais, sem worker) · &fps=30 (limite de quadros) · &q=0.3–1 (qualidade/resolução fixa; sem isso ajusta sozinho)
+ * Opcionais: &mute=1 (sem som) · &demo=1 (eventos falsos locais, sem worker) · &fps=60 (limite de quadros) · &yt=<link do YouTube>&yv=0-100 (música de fundo) · &q=0.3–1 (qualidade/resolução fixa; sem isso ajusta sozinho)
  */
 export default function OverlayPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -24,8 +24,8 @@ export default function OverlayPage() {
     const wsUrl = q.get('ws') ?? '';
     const token = q.get('token') ?? '';
     const mute = q.get('mute') === '1';
-    // Limite de quadros por segundo (padrão 30, o mesmo da transmissão): alivia PCs fracos.
-    const fps = Math.min(60, Math.max(5, Number(q.get('fps')) || 30));
+    // Limite de quadros por segundo (padrão 60, bem fluido): alivia PCs fracos.
+    const fps = Math.min(60, Math.max(5, Number(q.get('fps')) || 60));
     const demo = q.get('demo') === '1';
 
     const sfx = new Sfx();
@@ -103,7 +103,43 @@ export default function OverlayPage() {
     hint.textContent = '🔊 Toque para ativar o som';
     hint.style.cssText = 'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:9;padding:8px 14px;border-radius:999px;border:0;background:#ffd23fe6;color:#2a1a00;font:700 13px system-ui;display:none';
     if (!mute) document.body.appendChild(hint);
+    // Música de fundo do YouTube (player escondido, em loop).
+    const ytRaw = q.get('yt') ?? '';
+    const ytVol = Math.min(100, Math.max(0, Number(q.get('yv')) || 40));
+    let ytFrame: HTMLIFrameElement | null = null;
+    const ytCmd = (func: string, args: unknown[] = []) =>
+      ytFrame?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
+    if (ytRaw) {
+      let id = '';
+      let list = '';
+      try {
+        const u = new URL(ytRaw);
+        list = u.searchParams.get('list') ?? '';
+        id = u.hostname.includes('youtu.be') ? u.pathname.slice(1) : u.searchParams.get('v') ?? u.pathname.split('/').filter(Boolean).pop() ?? '';
+      } catch {
+        id = ytRaw;
+      }
+      id = id.replace(/[^\w-]/g, '');
+      list = list.replace(/[^\w-]/g, '');
+      if (id || list) {
+        ytFrame = document.createElement('iframe');
+        const base = id ? `https://www.youtube.com/embed/${id}` : 'https://www.youtube.com/embed';
+        const loop = list ? `list=${list}&loop=1` : `loop=1&playlist=${id}`;
+        ytFrame.src = `${base}?autoplay=1&controls=0&enablejsapi=1&${loop}`;
+        ytFrame.allow = 'autoplay; encrypted-media';
+        ytFrame.style.cssText = 'position:fixed;left:-300px;top:0;width:200px;height:200px;border:0;opacity:0.01;pointer-events:none';
+        ytFrame.onload = () => {
+          setTimeout(() => {
+            ytCmd('setVolume', [ytVol]);
+            ytCmd('playVideo');
+          }, 1200);
+        };
+        document.body.appendChild(ytFrame);
+      }
+    }
+
     const unlock = () => {
+      ytCmd('playVideo');
       sfx.unlock();
       hint.style.display = 'none';
     };
@@ -149,6 +185,7 @@ export default function OverlayPage() {
       client?.close();
       clearInterval(hintTimer);
       hint.remove();
+      ytFrame?.remove();
       window.removeEventListener('touchend', unlock);
       window.removeEventListener('click', unlock);
       window.removeEventListener('pointerdown', unlock);

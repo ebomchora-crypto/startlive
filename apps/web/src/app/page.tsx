@@ -89,6 +89,8 @@ export default function PanelPage() {
   const [overlayToken, setOverlayToken] = useState<string | null>(null);
   const [log, setLog] = useState<LogLine[]>([]);
   const [copied, setCopied] = useState(false);
+  const [music, setMusic] = useState('');
+  const [musicVol, setMusicVol] = useState(40);
   const [origin, setOrigin] = useState('');
 
   const clientRef = useRef<WorkerClient | null>(null);
@@ -229,11 +231,27 @@ export default function PanelPage() {
     }
   };
 
+  useEffect(() => {
+    try {
+      setMusic(localStorage.getItem('startlive.music') ?? '');
+      setMusicVol(Number(localStorage.getItem('startlive.musicVol') ?? 40) || 40);
+    } catch {}
+  }, []);
+  const saveMusic = (url: string, vol: number) => {
+    setMusic(url);
+    setMusicVol(vol);
+    try {
+      localStorage.setItem('startlive.music', url);
+      localStorage.setItem('startlive.musicVol', String(vol));
+    } catch {}
+  };
+
   const overlayUrl = useMemo(() => {
     if (!overlayToken || !origin) return '';
     const ws = encodeURIComponent(workerUrl.trim().replace(/\/+$/, ''));
-    return `${origin}/overlay?ws=${ws}&token=${overlayToken}`;
-  }, [overlayToken, origin, workerUrl]);
+    const yt = music.trim() ? `&yt=${encodeURIComponent(music.trim())}&yv=${musicVol}` : '';
+    return `${origin}/overlay?ws=${ws}&token=${overlayToken}${yt}`;
+  }, [overlayToken, origin, workerUrl, music, musicVol]);
 
   const copy = async () => {
     if (!overlayUrl) return;
@@ -391,6 +409,15 @@ export default function PanelPage() {
           </section>
           </div>
           <div className={`tab${tab === 'look' ? ' on' : ''}`}>
+          <section className="card">
+            <h2>🎵 Música de fundo (YouTube)</h2>
+            <p className="hint">Cole o link de um vídeo ou playlist do YouTube. Toca em loop atrás do jogo. Depois de colar, copie o link do jogo de novo no OBS/LIVE Studio.</p>
+            <input type="text" placeholder="https://www.youtube.com/watch?v=..." value={music} onChange={(e) => saveMusic(e.target.value, musicVol)} />
+            <label>Volume: {musicVol}%
+              <input type="range" min={0} max={100} value={musicVol} onChange={(e) => saveMusic(music, Number(e.target.value))} />
+            </label>
+            {music && <button type="button" className="ghost" onClick={() => saveMusic('', musicVol)}>Remover música</button>}
+          </section>
             <button type="button" className="big" onClick={() => setMode('edit')}>🎨 Editar a tela (como no Canva)</button>
           <section className="card">
             <h2>Aparência (cores e modelo da cobra)</h2>
@@ -506,7 +533,7 @@ export default function PanelPage() {
           {showPreview && (
             overlayUrl ? (
               <div className="preview-wrap" style={{ width: Math.round(previewH * 0.5625), height: previewH }}>
-                <iframe title="Pré-visualização da overlay" allow="autoplay" src={`${overlayUrl}&fps=24`} style={{ width: Math.round(previewH * 0.5625), height: previewH }} />
+                <iframe title="Pré-visualização da overlay" allow="autoplay" src={`${overlayUrl}&fps=60`} style={{ width: Math.round(previewH * 0.5625), height: previewH }} />
               </div>
             ) : (
               <p className="msg">Conecte ao worker (aba 🔌 Conectar) para ver a tela da live aqui.</p>
