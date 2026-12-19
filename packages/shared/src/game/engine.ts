@@ -487,6 +487,12 @@ export class SnakeEngine {
         .filter((t) => t.d > 0)
         .sort((x, y) => x.d - (x.a.kind === 'golden' ? 3 : 0) - (y.d - (y.a.kind === 'golden' ? 3 : 0)))
         .slice(0, 4);
+      // Jogo "humano": segue reto, vira uma vez só, às vezes vira tarde e dá uma voltinha.
+      const nearest = targets[0];
+      if (nearest) {
+        const human = this.humanPick(pool, nearest.a, nearest.d);
+        if (human) return human;
+      }
       for (const t of targets) {
         const path: Point[] = [];
         let cur = t.a.y * cols + t.a.x;
@@ -514,6 +520,40 @@ export class SnakeEngine {
       return pool[Math.floor(this.rng() * pool.length)]!.dir;
     }
     return pool[0]!.dir;
+  }
+
+  /**
+   * Escolha que imita uma pessoa: anda em linha reta enquanto se aproxima da maçã, faz poucas curvas
+   * (em vez do "degrau" perfeito do caminho mais curto) e, de vez em quando, passa do ponto de virar.
+   * Só usa jogadas que o piloto já considera seguras (`pool`); sem caminho livre cai no BFS.
+   */
+  private humanPick(pool: { dir: Direction }[], apple: Point, bfsDist: number): Direction | null {
+    const h = this.head;
+    const dx = apple.x - h.x;
+    const dy = apple.y - h.y;
+    const manh = Math.abs(dx) + Math.abs(dy);
+    if (bfsDist > manh + 2) return null; // há obstáculo no meio: deixa o BFS contornar
+    const safe = new Set(pool.map((e) => e.dir));
+    const closer = (d: Direction): boolean => {
+      const n = this.nextHead(d);
+      return Math.abs(apple.x - n.x) + Math.abs(apple.y - n.y) < manh;
+    };
+    const toward = DIRECTIONS.filter((d) => d !== OPPOSITE[this.dir] && safe.has(d) && closer(d));
+    if (toward.length === 0) return null;
+    if (toward.includes(this.dir)) return this.dir; // reto enquanto aproxima
+    // Alinhado no eixo atual: às vezes passa do ponto de virar (dá a voltinha de quem reage atrasado).
+    const along = this.dir === 'left' || this.dir === 'right' ? dx : dy;
+    const across = this.dir === 'left' || this.dir === 'right' ? dy : dx;
+    if (along === 0 && Math.abs(across) >= 2 && safe.has(this.dir) && this.rng() < 0.18) return this.dir;
+    if (toward.length === 1) return toward[0]!;
+    // Dois jeitos de se aproximar: costuma resolver primeiro o eixo mais longe.
+    const horiz = toward.filter((d) => d === 'left' || d === 'right');
+    const vert = toward.filter((d) => d === 'up' || d === 'down');
+    const preferH = Math.abs(dx) >= Math.abs(dy);
+    const first = preferH ? horiz : vert;
+    const second = preferH ? vert : horiz;
+    const pickFrom = this.rng() < 0.7 && first.length ? first : second.length ? second : first;
+    return pickFrom[0] ?? null;
   }
 
   /** Tempo (em passos) até cada casa do corpo/bombas ficar livre. */
