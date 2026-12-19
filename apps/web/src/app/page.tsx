@@ -46,6 +46,16 @@ const COLOR_FIELDS: [keyof Theme, string][] = [
   ['bgColor2', 'Fundo 2'],
 ];
 
+type TabId = 'connect' | 'game' | 'look' | 'gifts' | 'test' | 'live';
+const TABS: [TabId, string, string][] = [
+  ['connect', '🔌', 'Conectar'],
+  ['live', '📺', 'Ao vivo'],
+  ['game', '⚙️', 'Jogo'],
+  ['look', '🎨', 'Visual'],
+  ['gifts', '🎁', 'Presentes'],
+  ['test', '🧪', 'Testar'],
+];
+
 const STATE_LABEL: Record<StatusInfo['state'], string> = {
   disconnected: 'Desconectado',
   connecting: 'Conectando',
@@ -169,19 +179,39 @@ export default function PanelPage() {
 
   const updateTheme = (patch: Partial<Theme>) => updateSettings({ theme: { ...settings.theme, ...patch } });
 
-  // Altura da pré-visualização acompanha a altura da janela (proporção 9:16 fixa).
+  // A pré-visualização ocupa todo o espaço livre da área "Ao vivo" (proporção 9:16 fixa).
   const [previewH, setPreviewH] = useState(760);
   const [mode, setMode] = useState<'live' | 'edit'>('live');
+  const [tab, setTab] = useState<TabId>('connect');
+  const [wide, setWide] = useState(true);
+  const liveRef = useRef<HTMLElement>(null);
   useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1000px)');
+    const onMq = () => {
+      setWide(mq.matches);
+      if (mq.matches) setTab((t) => (t === 'live' ? 'connect' : t));
+    };
+    onMq();
+    mq.addEventListener('change', onMq);
+    return () => mq.removeEventListener('change', onMq);
+  }, []);
+  useEffect(() => {
+    const el = liveRef.current;
     const fit = () => {
-      const byHeight = Math.min(840, window.innerHeight - 120);
-      const byWidth = Math.floor(((window.innerWidth - 72) / 0.5625));
-      setPreviewH(Math.max(300, Math.min(byHeight, byWidth)));
+      const w = el?.clientWidth ?? window.innerWidth;
+      const h = (el?.clientHeight ?? window.innerHeight) - 112; // espaço do botão de editar + margens
+      setPreviewH(Math.max(260, Math.floor(Math.min(h, (w - 32) / 0.5625))));
     };
     fit();
+    const ro = el ? new ResizeObserver(fit) : null;
+    if (el && ro) ro.observe(el);
     window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
-  }, []);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', fit);
+    };
+  }, [mode, tab, wide]);
+  const showPreview = wide || tab === 'live';
 
   const sim = (event: RawLiveEvent) => {
     if (!clientRef.current?.send({ type: 'simulate', event })) addLog('⚠ Sem conexão com o worker.', true);
@@ -224,16 +254,22 @@ export default function PanelPage() {
   if (!ready) return null;
 
   return (
-    <main className="panel">
-      <h1>🐍 StartLive — Cobrinha interativa</h1>
-      <p className="sub">Painel de controle da sua live. Os espectadores comandam a cobra pelos comentários e presentes.</p>
-
+    <main className="app">
+      <header className="topbar">
+        <h1>🐍 StartLive</h1>
+        <span className={`badge ${status.state === 'live' ? 'live' : status.state}`}><span className="dot" /> {linkReady ? STATE_LABEL[status.state] : 'Sem worker'}</span>
+      </header>
       {mode === 'edit' ? (
-        <LayoutEditor layout={settings.layout} settings={settings} height={Math.min(previewH, 820)} onChange={(layout) => updateSettings({ layout })} onClose={() => setMode('live')} />
+        <div className="edit-wrap"><LayoutEditor layout={settings.layout} settings={settings} height={Math.min(previewH, 900)} onChange={(layout) => updateSettings({ layout })} onClose={() => setMode('live')} /></div>
       ) : (
-      <div className="grid">
-        <div className="col">
-          {/* ---------------- Começar (3 passos) ---------------- */}
+      <div className={`shell${tab === 'live' ? ' is-live' : ''}`}>
+        <nav className="tabbar">
+          {TABS.map(([id, icon, label]) => (
+            <button key={id} type="button" className={tab === id ? 'on' : ''} onClick={() => setTab(id)}><span>{icon}</span><b>{label}</b></button>
+          ))}
+        </nav>
+        <div className="pane">
+          <div className={`tab${tab === 'connect' ? ' on' : ''}`}>
           <section className="card steps">
             <h2>Começar em 3 passos</h2>
 
@@ -313,8 +349,8 @@ export default function PanelPage() {
               )}
             </div>
           </section>
-
-          {/* ---------------- Configurações ---------------- */}
+          </div>
+          <div className={`tab${tab === 'game' ? ' on' : ''}`}>
           <section className="card">
             <h2>Configurações do jogo</h2>
 
@@ -353,8 +389,9 @@ export default function PanelPage() {
             <label className="toggle"><span>🎁 Efeitos de presente no jogo<br /><span className="hint">Desligado: presentes só geram alerta e ranking (tabela de presentes abaixo).</span></span><input type="checkbox" checked={settings.giftEffects} onChange={(e) => updateSettings({ giftEffects: e.target.checked })} /></label>
 
           </section>
-
-          {/* ---------------- Aparência ---------------- */}
+          </div>
+          <div className={`tab${tab === 'look' ? ' on' : ''}`}>
+            <button type="button" className="big" onClick={() => setMode('edit')}>🎨 Editar a tela (como no Canva)</button>
           <section className="card">
             <h2>Aparência (cores e modelo da cobra)</h2>
             <div className="presets">
@@ -387,23 +424,8 @@ export default function PanelPage() {
             <button className="sim" style={{ marginTop: 10 }} onClick={() => updateSettings({ theme: DEFAULT_THEME })}>↩ Voltar ao visual padrão</button>
             <p className="hint">As mudanças aparecem na pré-visualização e na overlay do OBS na hora.</p>
           </section>
-        </div>
-
-        <div className="col">
-          {/* ---------------- Preview (fixa na tela) ---------------- */}
-          <button type="button" className="big" onClick={() => setMode('edit')}>🎨 Editar a tela (como no Canva)</button>
-          <section className="card preview-card">
-            <h2>Pré-visualização</h2>
-            {overlayUrl ? (
-              <div className="preview-wrap" style={{ width: Math.round(previewH * 0.5625), height: previewH }}>
-                <iframe title="Pré-visualização da overlay" src={`${overlayUrl}&mute=1&fps=15`} style={{ transform: `scale(${previewH / 1920})` }} />
-              </div>
-            ) : (
-              <p className="msg">Conecte ao worker para ver a overlay aqui.</p>
-            )}
-          </section>
-
-          {/* ---------------- Tabela de presentes ---------------- */}
+          </div>
+          <div className={`tab${tab === 'gifts' ? ' on' : ''}`}>
           <section className="card">
             <h2>Presentes → efeitos</h2>
             <p className="hint" style={{ marginBottom: 10 }}>
@@ -423,8 +445,8 @@ export default function PanelPage() {
               Imagens: arte oficial dos presentes do TikTok (via tik.tools). O Leão só encerra a tela do jogo (“live encerrada”); ele não encerra a live do TikTok de verdade. Para trocar os efeitos, edite <code>packages/shared/src/gifts.ts</code>.
             </p>
           </section>
-
-          {/* ---------------- Simulador ---------------- */}
+          </div>
+          <div className={`tab${tab === 'test' ? ' on' : ''}`}>
           <section className="card">
             <h2>Simulador de eventos</h2>
             <p className="hint" style={{ marginBottom: 10 }}>Teste tudo sem estar ao vivo. Cada clique usa um nome de usuário falso.</p>
@@ -469,8 +491,6 @@ export default function PanelPage() {
               </button>
             </div>
           </section>
-
-          {/* ---------------- Log ---------------- */}
           <section className="card">
             <h2>Eventos recebidos</h2>
             <div className="log">
@@ -480,7 +500,20 @@ export default function PanelPage() {
               ))}
             </div>
           </section>
+          </div>
         </div>
+        <aside className={`livepane${tab === 'live' ? ' on' : ''}`} ref={liveRef}>
+          {showPreview && (
+            overlayUrl ? (
+              <div className="preview-wrap" style={{ width: Math.round(previewH * 0.5625), height: previewH }}>
+                <iframe title="Pré-visualização da overlay" src={`${overlayUrl}&mute=1&fps=15`} style={{ transform: `scale(${previewH / 1920})` }} />
+              </div>
+            ) : (
+              <p className="msg">Conecte ao worker (aba 🔌 Conectar) para ver a tela da live aqui.</p>
+            )
+          )}
+          <button type="button" className="big" onClick={() => setMode('edit')}>🎨 Editar a tela</button>
+        </aside>
       </div>
       )}
     </main>
