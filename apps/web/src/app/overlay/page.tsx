@@ -98,9 +98,22 @@ export default function OverlayPage() {
       }, 350);
     }
 
-    const unlock = () => sfx.unlock();
+    // Navegadores (e o celular) só liberam o som depois de um toque: mostra um aviso até liberar. No OBS já nasce liberado.
+    const hint = document.createElement('button');
+    hint.textContent = '🔊 Toque para ativar o som';
+    hint.style.cssText = 'position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:9;padding:8px 14px;border-radius:999px;border:0;background:#ffd23fe6;color:#2a1a00;font:700 13px system-ui;display:none';
+    if (!mute) document.body.appendChild(hint);
+    const unlock = () => {
+      sfx.unlock();
+      hint.style.display = 'none';
+    };
     window.addEventListener('pointerdown', unlock);
+    window.addEventListener('touchend', unlock);
+    window.addEventListener('click', unlock);
     window.addEventListener('keydown', unlock);
+    const hintTimer = setInterval(() => {
+      hint.style.display = !mute && !sfx.running ? 'block' : 'none';
+    }, 1000);
 
     let raf = 0;
     let last = performance.now();
@@ -134,6 +147,10 @@ export default function OverlayPage() {
       cancelAnimationFrame(raf);
       if (demoTimer) clearInterval(demoTimer);
       client?.close();
+      clearInterval(hintTimer);
+      hint.remove();
+      window.removeEventListener('touchend', unlock);
+      window.removeEventListener('click', unlock);
       window.removeEventListener('pointerdown', unlock);
       window.removeEventListener('keydown', unlock);
       document.body.classList.remove('overlay-mode');

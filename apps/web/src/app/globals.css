@@ -253,11 +253,8 @@ button.sim:hover:not(:disabled) {
   background: #000;
 }
 .preview-wrap iframe {
-  width: 1080px;
-  height: 1920px;
+  display: block;
   border: 0;
-  transform-origin: 0 0;
-  pointer-events: none;
 }
 .log {
   max-height: 220px;

@@ -506,7 +506,7 @@ export default function PanelPage() {
           {showPreview && (
             overlayUrl ? (
               <div className="preview-wrap" style={{ width: Math.round(previewH * 0.5625), height: previewH }}>
-                <iframe title="Pré-visualização da overlay" src={`${overlayUrl}&mute=1&fps=15`} style={{ transform: `scale(${previewH / 1920})` }} />
+                <iframe title="Pré-visualização da overlay" allow="autoplay" src={`${overlayUrl}&fps=24`} style={{ width: Math.round(previewH * 0.5625), height: previewH }} />
               </div>
             ) : (
               <p className="msg">Conecte ao worker (aba 🔌 Conectar) para ver a tela da live aqui.</p>

@@ -27,6 +27,10 @@ export class Sfx {
   private ctx: AudioContext | null = null;
   enabled = true;
 
+  get running(): boolean {
+    return this.ctx?.state === 'running';
+  }
+
   /** Navegadores comuns exigem um gesto do usuário; o OBS não. Chame num clique para liberar. */
   unlock(): void {
     this.ensure()?.resume().catch(() => undefined);
