@@ -6,12 +6,13 @@ import { OverlayRenderer } from '@/game/renderer';
 import { Sfx } from '@/game/sfx';
 import { GameSession } from '@/game/session';
 import { MEDIA_ACCEPT, loadLocalMedia, saveLocalMedia, type LocalMedia } from '@/lib/localvideo';
+import { AudioViz, type VizMode } from '@/lib/audio-viz';
 import { WorkerClient } from '@/lib/ws-client';
 
 /**
  * Overlay para OBS / TikTok LIVE Studio.
  * URL: /overlay?ws=<url do worker>&token=<token da overlay>
- * Opcionais: &mute=1 (sem som) · &demo=1 (eventos falsos locais, sem worker) · &fps=60 (limite de quadros) · &yt=<link do YouTube>&yv=0-100 (música de fundo) · &q=0.3–1 (qualidade/resolução fixa; sem isso ajusta sozinho)
+ * Opcionais: &mute=1 (sem som) · &demo=1 (eventos falsos locais, sem worker) · &fps=60 (limite de quadros) · &yt=<link do YouTube>&yv=0-100 (música de fundo) · &fx=0 (sem animações) · &viz=sim|mic|file|off (barras de som) · &q=0.3–1 (qualidade/resolução fixa; sem isso ajusta sozinho)
  */
 export default function OverlayPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -37,8 +38,16 @@ export default function OverlayPage() {
     const videoRect = vmode ? applyVideoMode(DEFAULT_SETTINGS.layout, vmode, free).rect : null;
     const withVideo = (s: GameSettings): GameSettings => (vmode ? { ...s, layout: applyVideoMode(s.layout, vmode, free).layout } : s);
 
+    // Animações (&fx=0 desliga, para PC fraco) e visualizador de som (&viz=sim|mic|file|off).
+    const fxOn = q.get('fx') !== '0';
+    const vizRaw = q.get('viz');
+    const vizMode: VizMode = vizRaw === 'off' || vizRaw === 'mic' || vizRaw === 'file' ? vizRaw : 'sim';
+    const viz = new AudioViz(fxOn ? vizMode : 'off');
+    if (fxOn && vizMode === 'mic') void viz.startMic();
+
     const sfx = new Sfx();
     const session = new GameSession(withVideo(DEFAULT_SETTINGS), sfx);
+    session.fx = fxOn;
     if (mute) sfx.enabled = false;
     const keepMuted = () => {
       if (mute) sfx.enabled = false;
@@ -198,8 +207,9 @@ export default function OverlayPage() {
         if (!isImg) {
           el.autoplay = true;
           el.loop = true;
-          el.muted = !sound;
+          el.muted = !(sound || vizMode === 'file');
           el.playsInline = true;
+          viz.attachElement(el);
           el.onerror = () => pickLocal('Esse formato não abre aqui. Tente um .mp4 (H.264) ou .webm.');
         }
         const change = document.createElement('button');
@@ -268,6 +278,7 @@ export default function OverlayPage() {
     }
 
     const unlock = () => {
+      viz.resume();
       ytCmd('playVideo');
       sfx.unlock();
       hint.style.display = 'none';
@@ -289,6 +300,7 @@ export default function OverlayPage() {
       }
       const dt = now - last;
       last = now;
+      session.audio = viz.update(dt);
       session.update(dt, now);
       if (!demo && client && !connected && now - startedAt > 2500) warning = 'Sem conexão com o worker. Verifique o link da overlay e se o worker está no ar.';
       else if (connected || demo) warning = null;

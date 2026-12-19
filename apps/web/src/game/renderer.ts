@@ -10,6 +10,7 @@ import {
   type Theme,
 } from '@startlive/shared';
 import type { AlertItem, GameSession } from './session';
+import { AmbientFx } from './fx';
 
 export { W, H };
 
@@ -108,6 +109,7 @@ export class OverlayRenderer {
   private ctx: Ctx;
   private scale = 1;
 
+  private ambient = new AmbientFx();
   private below: HTMLCanvasElement | null = null;
   private above: HTMLCanvasElement | null = null;
   private staticKey = '';
@@ -237,11 +239,14 @@ export class OverlayRenderer {
     ctx.globalAlpha = 1;
     ctx.drawImage(this.below!, 0, 0);
     ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    this.ambient.lite = this.scale < 0.55;
+    if (s.fx) this.ambient.drawBackground(ctx, s.now, st.theme, s.audio);
 
     const E = st.layout.elements;
     this.dynStats(ctx, s, E);
     this.dynStatusRow(ctx, s, E);
     this.drawBoard(ctx, s, E.board);
+    if (s.fx) this.ambient.drawBoardFx(ctx, this.bx, this.by, this.cell * e.cols, this.cell * e.rows, s.now, st.theme, s.audio);
     if (E.gifts.visible) this.dynGiftFlash(ctx, s, E.gifts);
     if (E.ranking.visible) this.dynRanking(ctx, s, E.ranking);
     if (E.events.visible) this.dynEvents(ctx, s, E.events);

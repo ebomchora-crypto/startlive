@@ -240,11 +240,21 @@ export default function PanelPage() {
     try {
       setMusic(localStorage.getItem('startlive.music') ?? '');
       setMusicVol(Number(localStorage.getItem('startlive.musicVol') ?? 40) || 40);
+      const f = localStorage.getItem('startlive.fx');
+      if (f) setFxCfg((cur) => ({ ...cur, ...(JSON.parse(f) as object) }));
       const v = localStorage.getItem('startlive.video');
       if (v) setVideo((cur) => ({ ...cur, ...(JSON.parse(v) as object) }));
     } catch {}
   }, []);
   const [fileName, setFileName] = useState('');
+  const [fxCfg, setFxCfg] = useState<{ on: boolean; viz: 'sim' | 'mic' | 'file' | 'off' }>({ on: true, viz: 'sim' });
+  const saveFx = (patch: Partial<typeof fxCfg>) => {
+    const next = { ...fxCfg, ...patch };
+    setFxCfg(next);
+    try {
+      localStorage.setItem('startlive.fx', JSON.stringify(next));
+    } catch {}
+  };
   const pickFile = async (f: File | undefined) => {
     if (!f) return;
     try {
@@ -279,8 +289,9 @@ export default function PanelPage() {
       ? `&vm=${video.mode}&vid=${encodeURIComponent(video.src.trim())}&vs=${video.sound ? 1 : 0}${video.ver ? `&vv=${video.ver}` : ''}` +
         (video.mode === 'livre' ? `&vx=${video.x}&vy=${video.y}&vw=${video.w}&vh=${video.h}` : '')
       : '';
-    return `${origin}/overlay?ws=${ws}&token=${overlayToken}${yt}${vd}`;
-  }, [overlayToken, origin, workerUrl, music, musicVol, video]);
+    const fxq = (fxCfg.on ? '' : '&fx=0') + (fxCfg.viz !== 'sim' ? `&viz=${fxCfg.viz}` : '');
+    return `${origin}/overlay?ws=${ws}&token=${overlayToken}${yt}${vd}${fxq}`;
+  }, [overlayToken, origin, workerUrl, music, musicVol, video, fxCfg]);
 
   const copy = async () => {
     if (!overlayUrl) return;
@@ -438,6 +449,22 @@ export default function PanelPage() {
           </section>
           </div>
           <div className={`tab${tab === 'look' ? ' on' : ''}`}>
+          <section className="card">
+            <h2>✨ Animações e barras de som</h2>
+            <p className="hint">Fundo e tabuleiro com movimento, e barras que sobem e descem com o som. Depois de mudar, copie o link do jogo de novo no OBS.</p>
+            <label className="check"><input type="checkbox" checked={fxCfg.on} onChange={(e) => saveFx({ on: e.target.checked })} /> Animações ligadas (desligue em PC fraco)</label>
+            {fxCfg.on && (
+              <label>Barras de som
+                <select value={fxCfg.viz} onChange={(e) => saveFx({ viz: e.target.value as typeof fxCfg.viz })}>
+                  <option value="sim">Ritmo simulado (dança no compasso, funciona com música do YouTube)</option>
+                  <option value="mic">Microfone (reage ao som de verdade)</option>
+                  <option value="file">Som do vídeo enviado (reage de verdade)</option>
+                  <option value="off">Sem barras</option>
+                </select>
+              </label>
+            )}
+            <p className="hint">O YouTube não deixa ler o som da música, então o "ritmo simulado" não segue a música de verdade. Para reagir de verdade, use o microfone ou envie o arquivo de áudio/vídeo.</p>
+          </section>
           <section className="card">
             <h2>📺 Vídeo na tela da live</h2>
             <p className="hint">Mostra um vídeo junto do jogo (ex.: ½ tela vídeo, ½ tela cobrinha). Depois de mudar, copie o link do jogo de novo no OBS/LIVE Studio.</p>

@@ -12,6 +12,7 @@ import {
   type LiveEvent,
 } from '@startlive/shared';
 import type { Sfx } from './sfx';
+import { AudioLevels } from './fx';
 
 export interface FeedItem {
   id: number;
@@ -62,6 +63,9 @@ export class GameSession {
   currentAlert: AlertItem | null = null;
   particles: Particle[] = [];
   now = 0;
+  /** Nível de som e animações ligadas (o overlay atualiza a cada quadro). */
+  audio = new AudioLevels();
+  fx = true;
   /** Último presente recebido (a faixa de presentes pisca o card correspondente). */
   giftFlash: { id: string | null; at: number } | null = null;
   private nextId = 1;
