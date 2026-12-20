@@ -498,7 +498,14 @@ export class SnakeEngine {
       // Jogo "humano": segue reto, vira uma vez só, às vezes vira tarde e dá uma voltinha.
       const nearest = targets[0];
       if (nearest) {
-        const human = this.humanPick(pool, nearest.a, nearest.d);
+        const fill = this.snake.length / (this.cols * this.rows);
+        // Só "erra" a maçã quando está MUITO difícil (cobra ocupando mais da metade do tabuleiro) e ainda sobra espaço seguro.
+        if (fill > 0.55 && nearest.d === 1 && this.rng() < 0.35) {
+          const miss = pool.filter((p) => p.tailReachable && p.area > this.snake.length * 1.1 && this.bfsStep(p.dir, nearest.a) === false);
+          if (miss.length) return miss[Math.floor(this.rng() * miss.length)]!.dir;
+        }
+        // Jogo "humano" (curvas, hesitação) só enquanto há espaço de sobra; apertado, usa o caminho seguro.
+        const human = fill <= 0.35 ? this.humanPick(pool, nearest.a, nearest.d) : null;
         if (human) return human;
       }
       for (const t of targets) {
@@ -535,13 +542,13 @@ export class SnakeEngine {
    * (em vez do "degrau" perfeito do caminho mais curto) e, de vez em quando, passa do ponto de virar.
    * Só usa jogadas que o piloto já considera seguras (`pool`); sem caminho livre cai no BFS.
    */
-  private humanPick(pool: { dir: Direction }[], apple: Point, bfsDist: number): Direction | null {
+  private humanPick(pool: { dir: Direction; area: number; tailReachable: boolean }[], apple: Point, bfsDist: number): Direction | null {
     const h = this.head;
     const dx = apple.x - h.x;
     const dy = apple.y - h.y;
     const manh = Math.abs(dx) + Math.abs(dy);
     if (bfsDist > manh + 2) return null; // há obstáculo no meio: deixa o BFS contornar
-    const safe = new Set(pool.map((e) => e.dir));
+    const safe = new Set(pool.filter((e) => e.tailReachable && e.area > this.snake.length * 2).map((e) => e.dir));
     const closer = (d: Direction): boolean => {
       const n = this.nextHead(d);
       return Math.abs(apple.x - n.x) + Math.abs(apple.y - n.y) < manh;
@@ -552,19 +559,18 @@ export class SnakeEngine {
     if (this.stepsSinceEat === 0 && this.hesitate === 0 && this.rng() < 0.35) this.hesitate = 1 + Math.floor(this.rng() * 2);
     if (this.hesitate > 0) {
       this.hesitate--;
-      if (safe.has(this.dir)) return this.dir;
-    }
-    // Só "erra" a maçã quando o jogo está MUITO difícil: cobra enorme, ocupando mais da metade do tabuleiro.
-    const hard = this.snake.length / (this.cols * this.rows) > 0.55;
-    if (hard && manh === 1 && this.rng() < 0.35) {
-      const miss = DIRECTIONS.filter((d) => d !== OPPOSITE[this.dir] && safe.has(d) && !closer(d));
-      if (miss.length) return miss[Math.floor(this.rng() * miss.length)]!;
+      // Só segue reto sem pensar se ainda dá para voltar à própria cauda e sobra espaço (nunca vira armadilha).
+      const cur = pool.find((p) => p.dir === this.dir);
+      if (cur && cur.tailReachable && cur.area > this.snake.length * 1.5) return this.dir;
     }
     if (toward.includes(this.dir)) return this.dir; // reto enquanto aproxima
     // Alinhado no eixo atual: às vezes passa do ponto de virar (dá a voltinha de quem reage atrasado).
     const along = this.dir === 'left' || this.dir === 'right' ? dx : dy;
     const across = this.dir === 'left' || this.dir === 'right' ? dy : dx;
-    if (along === 0 && Math.abs(across) >= 2 && safe.has(this.dir) && this.rng() < 0.25) return this.dir;
+    if (along === 0 && Math.abs(across) >= 2 && this.rng() < 0.25) {
+      const cur = pool.find((p) => p.dir === this.dir);
+      if (cur && cur.tailReachable && cur.area > this.snake.length * 1.5) return this.dir;
+    }
     if (toward.length === 1) return toward[0]!;
     // Dois jeitos de se aproximar: costuma resolver primeiro o eixo mais longe.
     const horiz = toward.filter((d) => d === 'left' || d === 'right');
@@ -574,6 +580,12 @@ export class SnakeEngine {
     const second = preferH ? vert : horiz;
     const pickFrom = this.rng() < 0.7 && first.length ? first : second.length ? second : first;
     return pickFrom[0] ?? null;
+  }
+
+  /** true se andar em `dir` coloca a cabeça em cima da maçã. */
+  private bfsStep(dir: Direction, apple: Point): boolean {
+    const n = this.nextHead(dir);
+    return n.x === apple.x && n.y === apple.y;
   }
 
   /** Tempo (em passos) até cada casa do corpo/bombas ficar livre. */
