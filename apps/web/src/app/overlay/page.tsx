@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { DEFAULT_SETTINGS, applyVideoMode, isVideoMode, parseVideoSource, sanitizeSettings, type Direction, type GameSettings, type LiveEvent } from '@startlive/shared';
+import { DEFAULT_SETTINGS, FRAME_45, applyFormat45, applyVideoMode, isVideoMode, parseVideoSource, sanitizeSettings, type Direction, type GameSettings, type LiveEvent } from '@startlive/shared';
 import { OverlayRenderer } from '@/game/renderer';
 import { Sfx } from '@/game/sfx';
 import { GameSession } from '@/game/session';
@@ -36,7 +36,9 @@ export default function OverlayPage() {
     const vsrc = vmode ? parseVideoSource(q.get('vid') ?? '') : null;
     const free = { x: Number(q.get('vx')), y: Number(q.get('vy')), w: Number(q.get('vw')), h: Number(q.get('vh')) };
     const videoRect = vmode ? applyVideoMode(DEFAULT_SETTINGS.layout, vmode, free).rect : null;
-    const withVideo = (s: GameSettings): GameSettings => (vmode ? { ...s, layout: applyVideoMode(s.layout, vmode, free).layout } : s);
+    // Formato 4:5 (padrão): quadro centralizado e o resto preto. &ar=916 volta para a tela vertical inteira. Com vídeo na tela, fica 9:16.
+    const fmt45 = !vmode && q.get('ar') !== '916';
+    const withVideo = (s: GameSettings): GameSettings => (vmode ? { ...s, layout: applyVideoMode(s.layout, vmode, free).layout } : fmt45 ? { ...s, layout: applyFormat45(s.layout) } : s);
 
     // Animações (&fx=0 desliga, para PC fraco) e visualizador de som (&viz=sim|mic|file|off).
     const fxOn = q.get('fx') !== '0';
@@ -58,6 +60,7 @@ export default function OverlayPage() {
     const cssW = () => canvas.clientWidth || window.innerWidth;
     let scale = fixedScale ?? Math.min(1, Math.max(0.4, (cssW() * (window.devicePixelRatio || 1)) / 1080));
     const renderer = new OverlayRenderer(canvas, scale);
+    if (fmt45) renderer.frame = { y: FRAME_45.y, h: FRAME_45.h };
     let costSum = 0;
     let costN = 0;
 

@@ -114,6 +114,8 @@ export class OverlayRenderer {
   private scale = 1;
 
   private ambient = new AmbientFx();
+  /** Faixa visível (formato 4:5): o resto da tela fica preto. */
+  frame: { y: number; h: number } | null = null;
   private below: HTMLCanvasElement | null = null;
   private bgLayer: HTMLCanvasElement | null = null;
   private above: HTMLCanvasElement | null = null;
@@ -245,6 +247,7 @@ export class OverlayRenderer {
     ctx.drawImage(this.bgLayer!, 0, 0);
     ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     this.ambient.lite = this.scale < 0.55;
+    this.ambient.base = this.frame ? this.frame.y + this.frame.h : H;
     if (s.fx) this.ambient.drawBackground(ctx, s.now, st.theme, s.audio);
     // cards e textos fixos por cima das animações
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -269,6 +272,11 @@ export class OverlayRenderer {
 
     this.drawParticles(ctx, s);
     if (E.alert.visible) this.drawAlert(ctx, s.currentAlert, s.now, E.alert);
+    if (this.frame) {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, W, this.frame.y);
+      ctx.fillRect(0, this.frame.y + this.frame.h, W, H - this.frame.y - this.frame.h);
+    }
     if (info.warning) this.drawWarning(ctx, info.warning);
     ctx.globalAlpha = 1;
   }

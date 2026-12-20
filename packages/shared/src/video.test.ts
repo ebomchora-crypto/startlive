@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CANVAS_H, CANVAS_W, defaultLayout } from './layout';
-import { VIDEO_MODE_IDS, applyVideoMode, parseVideoSource } from './video';
+import { FRAME_45, VIDEO_MODE_IDS, applyFormat45, applyVideoMode, parseVideoSource } from './video';
 
 const overlap = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -42,5 +42,20 @@ describe('fonte do vídeo', () => {
     expect(parseVideoSource('javascript:alert(1)')).toBeNull();
     expect(parseVideoSource('http://site.com/v.mp4')).toBeNull();
     expect(parseVideoSource('')).toBeNull();
+  });
+});
+
+describe('formato 4:5', () => {
+  it('tudo cabe dentro do quadro 4:5 e nada se sobrepõe ao tabuleiro', () => {
+    const l = applyFormat45(defaultLayout());
+    const top = FRAME_45.y;
+    const bottom = FRAME_45.y + FRAME_45.h;
+    for (const id of ['title', 'statPoints', 'statTime', 'lives', 'board', 'giftTitle', 'gifts', 'alert'] as const) {
+      const e = l.elements[id];
+      expect(e.y).toBeGreaterThanOrEqual(top);
+      expect(e.y + e.h).toBeLessThanOrEqual(bottom);
+    }
+    expect(overlap(l.elements.board, l.elements.gifts)).toBe(false);
+    expect(overlap(l.elements.board, l.elements.statPoints)).toBe(false);
   });
 });

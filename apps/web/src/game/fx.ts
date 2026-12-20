@@ -44,6 +44,8 @@ export class AmbientFx {
   private blobs = new Map<string, HTMLCanvasElement>();
   /** Reduz detalhes em aparelhos fracos (resolução baixa). */
   lite = false;
+  /** Linha de base das barras (fim da área visível). */
+  base = H;
 
   private blob(color: string): HTMLCanvasElement {
     let c = this.blobs.get(color);
@@ -66,7 +68,7 @@ export class AmbientFx {
     // equalizador: barras que sobem com o som
     const barW = 26;
     const gap = (W - BANDS * barW) / (BANDS - 1);
-    const grad = ctx.createLinearGradient(0, H, 0, H - 580);
+    const grad = ctx.createLinearGradient(0, this.base, 0, this.base - 580);
     grad.addColorStop(0, th.snakeColor);
     grad.addColorStop(1, th.frameColor1);
     ctx.fillStyle = grad;
@@ -74,7 +76,7 @@ export class AmbientFx {
     for (let i = 0; i < BANDS; i++) {
       const v = a.bands[i]!;
       const h = 8 + v * 560;
-      ctx.fillRect(i * (barW + gap), H - h, barW, h);
+      ctx.fillRect(i * (barW + gap), this.base - h, barW, h);
     }
     ctx.globalAlpha = 1;
   }

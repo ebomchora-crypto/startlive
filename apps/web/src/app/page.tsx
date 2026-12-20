@@ -248,7 +248,7 @@ export default function PanelPage() {
   }, []);
   const [fileName, setFileName] = useState('');
   const [musicName, setMusicName] = useState('');
-  const [fxCfg, setFxCfg] = useState<{ on: boolean; viz: 'sim' | 'mic' | 'file' | 'off' }>({ on: true, viz: 'sim' });
+  const [fxCfg, setFxCfg] = useState<{ on: boolean; viz: 'sim' | 'mic' | 'file' | 'off'; ar916?: boolean }>({ on: true, viz: 'sim' });
   const saveFx = (patch: Partial<typeof fxCfg>) => {
     const next = { ...fxCfg, ...patch };
     setFxCfg(next);
@@ -290,7 +290,7 @@ export default function PanelPage() {
       ? `&vm=${video.mode}&vid=${encodeURIComponent(video.src.trim())}&vs=${video.sound ? 1 : 0}${video.ver ? `&vv=${video.ver}` : ''}` +
         (video.mode === 'livre' ? `&vx=${video.x}&vy=${video.y}&vw=${video.w}&vh=${video.h}` : '')
       : '';
-    const fxq = (fxCfg.on ? '' : '&fx=0') + (fxCfg.viz !== 'sim' ? `&viz=${fxCfg.viz}` : '');
+    const fxq = (fxCfg.on ? '' : '&fx=0') + (fxCfg.viz !== 'sim' ? `&viz=${fxCfg.viz}` : '') + (fxCfg.ar916 ? '&ar=916' : '');
     return `${origin}/overlay?ws=${ws}&token=${overlayToken}${yt}${vd}${fxq}`;
   }, [overlayToken, origin, workerUrl, music, musicVol, video, fxCfg]);
 
@@ -451,7 +451,8 @@ export default function PanelPage() {
           </div>
           <div className={`tab${tab === 'look' ? ' on' : ''}`}>
           <section className="card">
-            <h2>✨ Animações e barras de som</h2>
+            <h2>✨ Formato, animações e barras de som</h2>
+            <label className="check"><input type="checkbox" checked={!fxCfg.ar916} onChange={(e) => saveFx({ ar916: !e.target.checked })} /> Tela em 4:5 (o resto fica preto) — funciona melhor em vários celulares</label>
             <p className="hint">Fundo e tabuleiro com movimento, e barras que sobem e descem com o som. Depois de mudar, copie o link do jogo de novo no OBS.</p>
             <label className="check"><input type="checkbox" checked={fxCfg.on} onChange={(e) => saveFx({ on: e.target.checked })} /> Animações ligadas (desligue em PC fraco)</label>
             {fxCfg.on && (
