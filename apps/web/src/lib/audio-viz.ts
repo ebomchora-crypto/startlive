@@ -50,7 +50,8 @@ export class AudioViz {
   }
 
   /** Liga o analisador ao som de um <video> (o som continua saindo normalmente). */
-  attachElement(el: HTMLMediaElement): void {
+  attachElement(el: HTMLMediaElement, force = false): void {
+    if (force && this.mode !== 'off' && this.mode !== 'mic') this.mode = 'file';
     if (this.mode !== 'file') return;
     try {
       const an = this.makeAnalyser();

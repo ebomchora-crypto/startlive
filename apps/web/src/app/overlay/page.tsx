@@ -5,7 +5,7 @@ import { DEFAULT_SETTINGS, applyVideoMode, isVideoMode, parseVideoSource, saniti
 import { OverlayRenderer } from '@/game/renderer';
 import { Sfx } from '@/game/sfx';
 import { GameSession } from '@/game/session';
-import { MEDIA_ACCEPT, loadLocalMedia, saveLocalMedia, type LocalMedia } from '@/lib/localvideo';
+import { AUDIO_ACCEPT, MEDIA_ACCEPT, loadLocalMedia, saveLocalMedia, type LocalMedia } from '@/lib/localvideo';
 import { AudioViz, type VizMode } from '@/lib/audio-viz';
 import { WorkerClient } from '@/lib/ws-client';
 
@@ -127,7 +127,38 @@ export default function OverlayPage() {
     let ytFrame: HTMLIFrameElement | null = null;
     const ytCmd = (func: string, args: unknown[] = []) =>
       ytFrame?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*');
-    if (ytRaw) {
+    // Música enviada do aparelho (&yt=arquivo): toca em loop e as barras seguem o som DE VERDADE.
+    let musicEl: HTMLAudioElement | null = null;
+    let musicPill: HTMLButtonElement | null = null;
+    if (ytRaw === 'arquivo') {
+      const playFile = (blob: Blob) => {
+        musicEl?.pause();
+        musicEl = new Audio(URL.createObjectURL(blob));
+        musicEl.loop = true;
+        musicEl.volume = ytVol / 100;
+        viz.attachElement(musicEl, true);
+        void musicEl.play().catch(() => undefined);
+        musicPill?.remove();
+        musicPill = null;
+      };
+      const askFile = () => {
+        musicPill = document.createElement('button');
+        musicPill.textContent = '🎵 Toque para escolher a música deste aparelho';
+        musicPill.style.cssText = 'position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:9;padding:8px 14px;border-radius:999px;border:0;background:#4fe3ffe6;color:#04202a;font:700 13px system-ui';
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = AUDIO_ACCEPT;
+        inp.onchange = async () => {
+          const f = inp.files?.[0];
+          if (!f) return;
+          await saveLocalMedia(f, 'music').catch(() => undefined);
+          playFile(f);
+        };
+        musicPill.onclick = () => inp.click();
+        document.body.appendChild(musicPill);
+      };
+      loadLocalMedia('music').then((m) => (m ? playFile(m.blob) : askFile()));
+    } else if (ytRaw) {
       let id = '';
       let list = '';
       try {
@@ -279,6 +310,7 @@ export default function OverlayPage() {
 
     const unlock = () => {
       viz.resume();
+      if (musicEl?.paused) void musicEl.play().catch(() => undefined);
       ytCmd('playVideo');
       sfx.unlock();
       hint.style.display = 'none';
@@ -327,6 +359,8 @@ export default function OverlayPage() {
       clearInterval(hintTimer);
       hint.remove();
       ytFrame?.remove();
+      musicEl?.pause();
+      musicPill?.remove();
       vbox?.remove();
       window.removeEventListener('resize', place);
       window.removeEventListener('touchend', unlock);

@@ -111,6 +111,7 @@ export class OverlayRenderer {
 
   private ambient = new AmbientFx();
   private below: HTMLCanvasElement | null = null;
+  private bgLayer: HTMLCanvasElement | null = null;
   private above: HTMLCanvasElement | null = null;
   private staticKey = '';
   private lastSettings: GameSettings | null = null;
@@ -237,10 +238,14 @@ export class OverlayRenderer {
     // camada estática de baixo (1 desenho só)
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
-    ctx.drawImage(this.below!, 0, 0);
+    ctx.drawImage(this.bgLayer!, 0, 0);
     ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     this.ambient.lite = this.scale < 0.55;
     if (s.fx) this.ambient.drawBackground(ctx, s.now, st.theme, s.audio);
+    // cards e textos fixos por cima das animações
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.below!, 0, 0);
+    ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
 
     const E = st.layout.elements;
     this.dynStats(ctx, s, E);
@@ -283,6 +288,11 @@ export class OverlayRenderer {
     g.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     this.paintBelow(g, st);
     this.below = below;
+    const bg = this.layer();
+    const gb = bg.getContext('2d', { alpha: false })!;
+    gb.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    this.paintBg(gb, st);
+    this.bgLayer = bg;
 
     if (st.layout.custom.some((c) => c.visible)) {
       const above = this.layer();
@@ -296,11 +306,13 @@ export class OverlayRenderer {
   }
 
   private paintBelow(g: Ctx, st: GameSettings): void {
+    this.paintElements(g, st);
+  }
+
+  /** Só o fundo (gradiente, brilhos, imagem). Fica numa camada separada para as animações e as barras de som passarem POR BAIXO dos cards. */
+  private paintBg(g: Ctx, st: GameSettings): void {
     const th = st.theme;
     const L = st.layout;
-    const E = L.elements;
-
-    // fundo
     const grad = g.createLinearGradient(0, 0, W, H);
     grad.addColorStop(0, th.bgColor1);
     grad.addColorStop(0.5, mix(th.bgColor1, th.bgColor2, 0.55));
@@ -328,7 +340,13 @@ export class OverlayRenderer {
         g.globalAlpha = 1;
       }
     }
+  }
 
+  private paintElements(g: Ctx, st: GameSettings): void {
+    const th = st.theme;
+    const L = st.layout;
+    const E = L.elements;
+    void L;
     // títulos
     this.paintTitle(g, E.title, E.title.text || th.title, 800, 0.72, true, th);
     this.paintTitle(g, E.subtitle, E.subtitle.text, 600, 0.7, false, th);

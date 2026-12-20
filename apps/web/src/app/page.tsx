@@ -27,7 +27,7 @@ import {
 import { LayoutEditor } from '@/components/LayoutEditor';
 import { fakeChat, fakeUser, pick } from '@/lib/fake';
 import { DEFAULT_WORKER_URL, loadPanel, savePanel } from '@/lib/storage';
-import { MEDIA_ACCEPT, saveLocalMedia } from '@/lib/localvideo';
+import { AUDIO_ACCEPT, MEDIA_ACCEPT, saveLocalMedia } from '@/lib/localvideo';
 import { WorkerClient } from '@/lib/ws-client';
 
 type LinkState = 'idle' | 'connecting' | 'open' | 'failed';
@@ -247,6 +247,7 @@ export default function PanelPage() {
     } catch {}
   }, []);
   const [fileName, setFileName] = useState('');
+  const [musicName, setMusicName] = useState('');
   const [fxCfg, setFxCfg] = useState<{ on: boolean; viz: 'sim' | 'mic' | 'file' | 'off' }>({ on: true, viz: 'sim' });
   const saveFx = (patch: Partial<typeof fxCfg>) => {
     const next = { ...fxCfg, ...patch };
@@ -456,14 +457,14 @@ export default function PanelPage() {
             {fxCfg.on && (
               <label>Barras de som
                 <select value={fxCfg.viz} onChange={(e) => saveFx({ viz: e.target.value as typeof fxCfg.viz })}>
-                  <option value="sim">Ritmo simulado (dança no compasso, funciona com música do YouTube)</option>
+                  <option value="sim">Automático: segue a música enviada de verdade (com YouTube só dá ritmo simulado)</option>
                   <option value="mic">Microfone (reage ao som de verdade)</option>
                   <option value="file">Som do vídeo enviado (reage de verdade)</option>
                   <option value="off">Sem barras</option>
                 </select>
               </label>
             )}
-            <p className="hint">O YouTube não deixa ler o som da música, então o "ritmo simulado" não segue a música de verdade. Para reagir de verdade, use o microfone ou envie o arquivo de áudio/vídeo.</p>
+            <p className="hint">Para as barras seguirem a música DE VERDADE, envie a música do aparelho (card 🎵 abaixo). O YouTube não deixa ler o som, então com link do YouTube as barras só simulam o ritmo.</p>
           </section>
           <section className="card">
             <h2>📺 Vídeo na tela da live</h2>
@@ -506,7 +507,16 @@ export default function PanelPage() {
           <section className="card">
             <h2>🎵 Música de fundo (YouTube)</h2>
             <p className="hint">Cole o link de um vídeo ou playlist do YouTube. Toca em loop atrás do jogo. Depois de colar, copie o link do jogo de novo no OBS/LIVE Studio.</p>
-            <input type="text" placeholder="https://www.youtube.com/watch?v=..." value={music} onChange={(e) => saveMusic(e.target.value, musicVol)} />
+            <input type="text" placeholder="https://www.youtube.com/watch?v=..." value={music === 'arquivo' ? '' : music} onChange={(e) => saveMusic(e.target.value, musicVol)} />
+            <label className={`btn ${music === 'arquivo' ? 'big' : 'ghost'}`} style={{ cursor: 'pointer', display: 'inline-block', textAlign: 'center' }}>
+              📁 Enviar música do aparelho (mp3, m4a, wav…) — as barras seguem o som de verdade
+              <input type="file" accept={AUDIO_ACCEPT} style={{ display: 'none' }} onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                try { await saveLocalMedia(f, 'music'); saveMusic('arquivo', musicVol); setMusicName(f.name); } catch { setMusicName('Não consegui salvar esse arquivo'); }
+              }} />
+            </label>
+            {music === 'arquivo' && <p className="hint">✓ {musicName || 'Música salva neste navegador'} — no <b>OBS</b>: botão direito na fonte → <b>Interagir</b> → toque em "escolher a música" (fica salva).</p>}
             <label>Volume: {musicVol}%
               <input type="range" min={0} max={100} value={musicVol} onChange={(e) => saveMusic(music, Number(e.target.value))} />
             </label>

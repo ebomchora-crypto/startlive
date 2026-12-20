@@ -17,22 +17,22 @@ function open(): Promise<IDBDatabase> {
   });
 }
 
-export async function saveLocalMedia(file: File): Promise<void> {
+export async function saveLocalMedia(file: File, key = 'current'): Promise<void> {
   const db = await open();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put({ blob: file, name: file.name, type: file.type } satisfies LocalMedia, 'current');
+    tx.objectStore(STORE).put({ blob: file, name: file.name, type: file.type } satisfies LocalMedia, key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
   db.close();
 }
 
-export async function loadLocalMedia(): Promise<LocalMedia | null> {
+export async function loadLocalMedia(key = 'current'): Promise<LocalMedia | null> {
   try {
     const db = await open();
     const res = await new Promise<LocalMedia | null>((resolve, reject) => {
-      const req = db.transaction(STORE).objectStore(STORE).get('current');
+      const req = db.transaction(STORE).objectStore(STORE).get(key);
       req.onsuccess = () => resolve((req.result as LocalMedia | undefined) ?? null);
       req.onerror = () => reject(req.error);
     });
@@ -44,3 +44,5 @@ export async function loadLocalMedia(): Promise<LocalMedia | null> {
 }
 
 export const MEDIA_ACCEPT = 'video/*,image/*,.mp4,.m4v,.mov,.webm,.mkv,.ogv,.gif';
+
+export const AUDIO_ACCEPT = 'audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,video/mp4';
