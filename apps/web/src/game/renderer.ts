@@ -399,8 +399,8 @@ export class OverlayRenderer {
     const acc = this.safeHex(accent);
     // sombra + brilho colorido por baixo
     g.save();
-    g.shadowColor = rgba(acc, 0.45);
-    g.shadowBlur = Math.min(26, h * 0.22);
+    g.shadowColor = 'rgba(0,0,0,0.45)';
+    g.shadowBlur = 8;
     g.shadowOffsetY = 4;
     g.fillStyle = rgba(bg, Math.max(0.5, bgAlpha));
     rr(g, x, y, w, h, radius);
@@ -429,12 +429,6 @@ export class OverlayRenderer {
     sh.addColorStop(0.35, 'rgba(255,255,255,0.07)');
     sh.addColorStop(0.5, 'rgba(255,255,255,0)');
     g.fillStyle = sh;
-    g.fillRect(x, y, w, h);
-    // luz da cor de destaque subindo de baixo
-    const up = g.createLinearGradient(0, y + h, 0, y + h * 0.4);
-    up.addColorStop(0, rgba(acc, 0.22));
-    up.addColorStop(1, rgba(acc, 0));
-    g.fillStyle = up;
     g.fillRect(x, y, w, h);
     g.restore();
     // borda em degradê (cor de destaque clara em cima → escura embaixo) + filete interno claro
@@ -474,8 +468,9 @@ export class OverlayRenderer {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     if (glow) {
-      g.shadowColor = rgba(th.frameColor1, 0.85);
-      g.shadowBlur = 22; // só aqui, na camada em cache: custa uma vez, não a cada quadro
+      g.shadowColor = 'rgba(0,0,0,0.5)';
+      g.shadowBlur = 6;
+      g.shadowOffsetY = 3;
     }
     g.fillStyle = e.color;
     g.fillText(text, e.x + e.w / 2, e.y + e.h / 2);
@@ -491,8 +486,9 @@ export class OverlayRenderer {
       fontFit(g, e.text, 900, e.h * 0.74 * e.fontScale, e.w - 24);
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.shadowColor = rgba(th.frameColor1, 0.85);
-      g.shadowBlur = 16;
+      g.shadowColor = 'rgba(0,0,0,0.5)';
+      g.shadowBlur = 6;
+      g.shadowOffsetY = 3;
       g.fillStyle = e.color;
       g.fillText(e.text, e.x + e.w / 2, e.y + e.h / 2);
     }
@@ -525,12 +521,6 @@ export class OverlayRenderer {
       const cx = r.x + r.w / 2;
       const img = this.image(gift.image);
       const is = 84 * k;
-      // halo da cor do presente atrás da imagem + sombra
-      const halo = g.createRadialGradient(cx, r.y + 6 * k + is / 2, 0, cx, r.y + 6 * k + is / 2, is * 0.75);
-      halo.addColorStop(0, rgba(this.safeHex(accent), 0.38));
-      halo.addColorStop(1, rgba(this.safeHex(accent), 0));
-      g.fillStyle = halo;
-      g.fillRect(r.x, r.y, r.w, 100 * k);
       if (img) {
         g.save();
         g.shadowColor = 'rgba(0,0,0,0.5)';
@@ -650,8 +640,9 @@ export class OverlayRenderer {
     const R = be.radius + 22;
     // 1) brilho externo e sombra projetada
     g.save();
-    g.shadowColor = rgba(this.safeHex(th.frameColor1), 0.55);
-    g.shadowBlur = 22;
+    g.shadowColor = 'rgba(0,0,0,0.6)';
+    g.shadowBlur = 12;
+    g.shadowOffsetY = 4;
     g.fillStyle = '#0a0620';
     rr(g, 6, 6, cw - 12, ch - 12, R);
     g.fill();
@@ -801,7 +792,6 @@ export class OverlayRenderer {
     });
     const pulse = 1 + Math.sin(t * 6) * 0.1;
     const hw = halo.w * 0.8 * pulse;
-    ctx.drawImage(halo.canvas, cx - hw / 2, cy - hw / 2, hw, hw);
 
     const r = cell * 0.4 * pulse;
     ctx.save();
@@ -1433,7 +1423,6 @@ export class OverlayRenderer {
       g.fillStyle = gr;
       g.fillRect(0, 0, haloSize, haloSize);
     });
-    ctx.drawImage(halo.canvas, cx - halo.w / 2, cy - halo.h / 2, halo.w, halo.h);
     ctx.fillStyle = 'rgba(255,255,255,0.08)';
     ctx.beginPath();
     ctx.arc(cx, cy, 66 * k, 0, Math.PI * 2);
