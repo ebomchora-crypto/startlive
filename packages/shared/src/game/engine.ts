@@ -549,13 +549,14 @@ export class SnakeEngine {
     const toward = DIRECTIONS.filter((d) => d !== OPPOSITE[this.dir] && safe.has(d) && closer(d));
     if (toward.length === 0) return null;
     // Acabou de comer ou a maçã é nova: demora uns passos para "enxergar" e reagir, seguindo reto.
-    if (this.stepsSinceEat === 0 && this.hesitate === 0 && this.rng() < 0.7) this.hesitate = 1 + Math.floor(this.rng() * 4);
+    if (this.stepsSinceEat === 0 && this.hesitate === 0 && this.rng() < 0.35) this.hesitate = 1 + Math.floor(this.rng() * 2);
     if (this.hesitate > 0) {
       this.hesitate--;
       if (safe.has(this.dir)) return this.dir;
     }
-    // De vez em quando "erra" a maçã: passa do lado dela em vez de pegar (parece gente, não robô).
-    if (manh === 1 && this.rng() < 0.3) {
+    // Só "erra" a maçã quando o jogo está MUITO difícil: cobra enorme, ocupando mais da metade do tabuleiro.
+    const hard = this.snake.length / (this.cols * this.rows) > 0.55;
+    if (hard && manh === 1 && this.rng() < 0.35) {
       const miss = DIRECTIONS.filter((d) => d !== OPPOSITE[this.dir] && safe.has(d) && !closer(d));
       if (miss.length) return miss[Math.floor(this.rng() * miss.length)]!;
     }
