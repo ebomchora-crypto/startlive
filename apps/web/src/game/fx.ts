@@ -139,8 +139,31 @@ export class AmbientFx {
     g.addColorStop(1, shift > 0.5 ? th.frameColor2 : th.frameColor1);
     ctx.strokeStyle = g;
     ctx.globalAlpha = 0.18 + pulse * 0.55;
-    rrect(ctx, bx - 14, by - 14, bw + 28, bh + 28, 26);
+    rrect(ctx, bx - 26, by - 26, bw + 52, bh + 52, 40);
     ctx.stroke();
+
+    // luzinhas correndo pela moldura (pulsam com o grave)
+    const px = bx - 21;
+    const py = by - 21;
+    const pw = bw + 42;
+    const ph = bh + 42;
+    const per = 2 * (pw + ph);
+    const N = 46;
+    for (let i = 0; i < N; i++) {
+      let d = (((i / N + t * 0.06) % 1) * per);
+      let x: number;
+      let y: number;
+      if (d < pw) { x = px + d; y = py; }
+      else if ((d -= pw) < ph) { x = px + pw; y = py + d; }
+      else if ((d -= ph) < pw) { x = px + pw - d; y = py + ph; }
+      else { d -= pw; x = px; y = py + ph - d; }
+      const on = 0.35 + 0.65 * Math.pow((Math.sin(t * 3 - i * 0.55) + 1) / 2, 2);
+      ctx.globalAlpha = Math.min(1, on * (0.55 + a.bass * 0.6));
+      ctx.fillStyle = i % 2 ? th.frameColor1 : '#ffffff';
+      ctx.beginPath();
+      ctx.arc(x, y, 3 + on * 1.5 + a.bass * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.save();
     rrect(ctx, bx, by, bw, bh, 12);

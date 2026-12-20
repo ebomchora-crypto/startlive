@@ -46,6 +46,10 @@ function fontFit(ctx: Ctx, text: string, weight: number, px: number, maxW: numbe
 }
 
 function hexRgb(h: string): [number, number, number] {
+  if (!h.startsWith('#')) {
+    const m = /(\d+)\D+(\d+)\D+(\d+)/.exec(h);
+    if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
+  }
   return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 }
 function rgba(h: string, a: number): string {
@@ -390,13 +394,69 @@ export class OverlayRenderer {
     }
   }
 
+  /** Cartão de vidro: sombra projetada, degradê, luz no topo, borda em degradê e brilho na cor de destaque. (Camada estática: shadowBlur sai de graça.) */
+  private paintGlass(g: Ctx, x: number, y: number, w: number, h: number, radius: number, accent: string, bg: string, bgAlpha: number, bw: number): void {
+    const acc = this.safeHex(accent);
+    // sombra + brilho colorido por baixo
+    g.save();
+    g.shadowColor = rgba(acc, 0.45);
+    g.shadowBlur = Math.min(26, h * 0.22);
+    g.shadowOffsetY = 4;
+    g.fillStyle = rgba(bg, Math.max(0.5, bgAlpha));
+    rr(g, x, y, w, h, radius);
+    g.fill();
+    g.restore();
+    // corpo em degradê vertical (mais claro em cima)
+    const body = g.createLinearGradient(0, y, 0, y + h);
+    body.addColorStop(0, rgba(mix(bg, '#ffffff', 0.18), Math.min(1, bgAlpha + 0.1)));
+    body.addColorStop(0.5, rgba(bg, bgAlpha));
+    body.addColorStop(1, rgba(mix(bg, '#000000', 0.35), Math.min(1, bgAlpha + 0.05)));
+    g.fillStyle = body;
+    rr(g, x, y, w, h, radius);
+    g.fill();
+    // brilho de vidro no topo
+    g.save();
+    rr(g, x, y, w, h, radius);
+    g.clip();
+    const gl = g.createLinearGradient(0, y, 0, y + h * 0.5);
+    gl.addColorStop(0, 'rgba(255,255,255,0.20)');
+    gl.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gl;
+    g.fillRect(x, y, w, h * 0.5);
+    // faixa de luz diagonal bem suave
+    const sh = g.createLinearGradient(x, y, x + w, y + h);
+    sh.addColorStop(0.2, 'rgba(255,255,255,0)');
+    sh.addColorStop(0.35, 'rgba(255,255,255,0.07)');
+    sh.addColorStop(0.5, 'rgba(255,255,255,0)');
+    g.fillStyle = sh;
+    g.fillRect(x, y, w, h);
+    // luz da cor de destaque subindo de baixo
+    const up = g.createLinearGradient(0, y + h, 0, y + h * 0.4);
+    up.addColorStop(0, rgba(acc, 0.22));
+    up.addColorStop(1, rgba(acc, 0));
+    g.fillStyle = up;
+    g.fillRect(x, y, w, h);
+    g.restore();
+    // borda em degradê (cor de destaque clara em cima → escura embaixo) + filete interno claro
+    const bwid = Math.max(2, bw || 2);
+    const bd = g.createLinearGradient(0, y, 0, y + h);
+    bd.addColorStop(0, mix(acc, '#ffffff', 0.55));
+    bd.addColorStop(0.5, acc);
+    bd.addColorStop(1, mix(acc, '#000000', 0.35));
+    g.strokeStyle = bd;
+    g.lineWidth = bwid;
+    rr(g, x + bwid / 2, y + bwid / 2, w - bwid, h - bwid, radius);
+    g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,0.22)';
+    g.lineWidth = 1.5;
+    rr(g, x + bwid + 1.5, y + bwid + 1.5, w - bwid * 2 - 3, h - bwid * 2 - 3, Math.max(2, radius - bwid - 1));
+    g.stroke();
+  }
+
   private paintBox(g: Ctx, e: LayoutElement): void {
     if (e.bgAlpha > 0) {
-      g.fillStyle = rgba(e.bg, e.bgAlpha);
-      rr(g, e.x, e.y, e.w, e.h, e.radius);
-      g.fill();
-    }
-    if (e.borderWidth > 0) {
+      this.paintGlass(g, e.x, e.y, e.w, e.h, e.radius, e.borderWidth > 0 ? e.border : e.color, e.bg, e.bgAlpha, e.borderWidth);
+    } else if (e.borderWidth > 0) {
       g.strokeStyle = e.border;
       g.lineWidth = e.borderWidth;
       g.globalAlpha *= 0.85;
@@ -461,23 +521,24 @@ export class OverlayRenderer {
       const r = this.giftRect(e, i);
       const accent = giftAccent(gift);
       const k = Math.min(r.h / 173, r.w / 158);
-      if (e.bgAlpha > 0) {
-        g.fillStyle = rgba(e.bg, e.bgAlpha);
-        rr(g, r.x, r.y, r.w, r.h, e.radius);
-        g.fill();
-      }
-      if (e.borderWidth > 0) {
-        g.strokeStyle = accent;
-        g.lineWidth = e.borderWidth;
-        g.globalAlpha = e.opacity * 0.75;
-        rr(g, r.x + e.borderWidth / 2, r.y + e.borderWidth / 2, r.w - e.borderWidth, r.h - e.borderWidth, e.radius);
-        g.stroke();
-        g.globalAlpha = e.opacity;
-      }
+      this.paintGlass(g, r.x, r.y, r.w, r.h, e.radius, accent, e.bg, Math.max(e.bgAlpha, 0.55), e.borderWidth || 2);
       const cx = r.x + r.w / 2;
       const img = this.image(gift.image);
       const is = 84 * k;
-      if (img) g.drawImage(img, cx - is / 2, r.y + 6 * k, is, is);
+      // halo da cor do presente atrás da imagem + sombra
+      const halo = g.createRadialGradient(cx, r.y + 6 * k + is / 2, 0, cx, r.y + 6 * k + is / 2, is * 0.75);
+      halo.addColorStop(0, rgba(this.safeHex(accent), 0.38));
+      halo.addColorStop(1, rgba(this.safeHex(accent), 0));
+      g.fillStyle = halo;
+      g.fillRect(r.x, r.y, r.w, 100 * k);
+      if (img) {
+        g.save();
+        g.shadowColor = 'rgba(0,0,0,0.5)';
+        g.shadowBlur = 10 * k;
+        g.shadowOffsetY = 4 * k;
+        g.drawImage(img, cx - is / 2, r.y + 6 * k, is, is);
+        g.restore();
+      }
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       fontFit(g, gift.label, 700, 17 * k * e.fontScale, r.w - 10);
@@ -488,6 +549,9 @@ export class OverlayRenderer {
       fontFit(g, big, 900, (mixed ? 24 : 30) * k * e.fontScale, r.w - 8);
       g.fillStyle = accent;
       g.fillText(big, cx, r.y + 126 * k);
+      g.fillStyle = 'rgba(0,0,0,0.35)';
+      rr(g, r.x + r.w * 0.18, r.y + 140 * k, r.w * 0.64, 28 * k, 14 * k);
+      g.fill();
       fontFit(g, `🪙 ${gift.coins.toLocaleString('pt-BR')}`, 700, 15 * k * e.fontScale, r.w - 8);
       g.fillStyle = '#ffd166';
       g.fillText(`🪙 ${gift.coins.toLocaleString('pt-BR')}`, cx, r.y + 154 * k);
@@ -565,7 +629,7 @@ export class OverlayRenderer {
   private layoutBoard(cols: number, rows: number, st: GameSettings): void {
     const be = st.layout.elements.board;
     const th = st.theme;
-    const pad = 18;
+    const pad = 28;
     const cell = Math.max(4, Math.floor(Math.min((be.w - pad * 2) / cols, (be.h - pad * 2) / rows)));
     const key = `${cols}x${rows}|${cell}|${be.radius}|${be.x}|${be.y}|${be.w}|${be.h}|${th.boardColor1}|${th.boardColor2}|${th.frameColor1}|${th.frameColor2}|${this.scale}`;
     if (key === this.boardKey && this.boardLayer) return;
@@ -583,14 +647,49 @@ export class OverlayRenderer {
     c.height = Math.ceil(ch * this.scale);
     const g = c.getContext('2d')!;
     g.scale(this.scale, this.scale);
-    const fg = g.createLinearGradient(0, 0, cw, ch);
-    fg.addColorStop(0, th.frameColor1);
-    fg.addColorStop(1, th.frameColor2);
-    g.fillStyle = fg;
-    rr(g, 0, 0, cw, ch, be.radius + 16);
+    const R = be.radius + 22;
+    // 1) brilho externo e sombra projetada
+    g.save();
+    g.shadowColor = rgba(this.safeHex(th.frameColor1), 0.55);
+    g.shadowBlur = 22;
+    g.fillStyle = '#0a0620';
+    rr(g, 6, 6, cw - 12, ch - 12, R);
     g.fill();
-    g.fillStyle = mix(th.boardColor1, '#000000', 0.35);
-    rr(g, 6, 6, cw - 12, ch - 12, be.radius + 12);
+    g.restore();
+    // 2) anel metálico com degradê (cor1 → cor2) e luz vinda de cima/esquerda
+    const fg = g.createLinearGradient(0, 0, cw, ch);
+    fg.addColorStop(0, mix(th.frameColor1, '#ffffff', 0.35));
+    fg.addColorStop(0.25, th.frameColor1);
+    fg.addColorStop(0.55, mix(th.frameColor1, th.frameColor2, 0.5));
+    fg.addColorStop(0.8, th.frameColor2);
+    fg.addColorStop(1, mix(th.frameColor2, '#000000', 0.35));
+    g.fillStyle = fg;
+    rr(g, 4, 4, cw - 8, ch - 8, R);
+    g.fill();
+    // 3) chanfro: linha clara em cima/esquerda e escura embaixo/direita
+    g.lineWidth = 2;
+    g.strokeStyle = 'rgba(255,255,255,0.7)';
+    g.beginPath();
+    g.moveTo(10, ch * 0.55);
+    g.arcTo(5, 5, cw * 0.6, 5, R);
+    g.lineTo(cw * 0.6, 5);
+    g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,0.45)';
+    g.beginPath();
+    g.moveTo(cw - 6, ch * 0.45);
+    g.arcTo(cw - 5, ch - 5, cw * 0.4, ch - 5, R);
+    g.lineTo(cw * 0.4, ch - 5);
+    g.stroke();
+    // 4) canaleta escura entre o anel e o campo, com filete neon
+    g.fillStyle = '#0b0724';
+    rr(g, 12, 12, cw - 24, ch - 24, be.radius + 14);
+    g.fill();
+    g.strokeStyle = rgba(this.safeHex(th.frameColor2), 0.8);
+    g.lineWidth = 2;
+    rr(g, 15, 15, cw - 30, ch - 30, be.radius + 11);
+    g.stroke();
+    g.fillStyle = mix(th.boardColor1, '#000000', 0.45);
+    rr(g, 19, 19, cw - 38, ch - 38, be.radius + 8);
     g.fill();
     g.save();
     rr(g, pad, pad, bw, bh, be.radius);
@@ -622,21 +721,26 @@ export class OverlayRenderer {
     g.fillStyle = gl;
     g.fillRect(pad, pad, bw, bh * 0.45);
     g.restore();
-    // moldura com relevo
-    g.strokeStyle = 'rgba(255,255,255,0.45)';
-    g.lineWidth = 2;
-    rr(g, 3, 3, cw - 6, ch - 6, be.radius + 14);
-    g.stroke();
-    g.strokeStyle = 'rgba(0,0,0,0.35)';
-    g.lineWidth = 3;
+    // sombra interna do campo (profundidade)
+    g.save();
+    rr(g, pad, pad, bw, bh, be.radius);
+    g.clip();
+    g.strokeStyle = 'rgba(0,0,0,0.55)';
+    g.lineWidth = 10;
     rr(g, pad - 2, pad - 2, bw + 4, bh + 4, be.radius + 2);
     g.stroke();
+    g.restore();
+    // parafusos/joias nos 4 cantos
+    for (const [sx, sy] of [[14, 14], [cw - 14, 14], [14, ch - 14], [cw - 14, ch - 14]] as const) {
+      const sp = this.sphereCanvas(mix(th.frameColor2, '#ffffff', 0.25), 30);
+      g.drawImage(sp, sx - 10, sy - 10, 20, 20);
+    }
     this.boardLayer = c;
   }
 
   private drawBoard(ctx: Ctx, s: GameSession, be: LayoutElement): void {
     const e = s.engine;
-    const pad = 18;
+    const pad = 28;
     ctx.globalAlpha = be.opacity;
     if (this.boardLayer) ctx.drawImage(this.boardLayer, this.bx - pad, this.by - pad, this.boardLayer.width / this.scale, this.boardLayer.height / this.scale);
 
@@ -896,6 +1000,25 @@ export class OverlayRenderer {
       g.arc(r, r, r * 0.98, 0, Math.PI * 2);
       g.fill();
     });
+  }
+
+  /** Esfera pequena desenhada direto num canvas (joias da moldura). */
+  private sphereCanvas(color: string, d: number): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = c.height = d;
+    const g = c.getContext('2d')!;
+    const col = this.safeHex(color);
+    const rad = d / 2;
+    const gr = g.createRadialGradient(rad * 0.7, rad * 0.6, rad * 0.08, rad, rad, rad);
+    gr.addColorStop(0, '#ffffff');
+    gr.addColorStop(0.3, mix(col, '#ffffff', 0.3));
+    gr.addColorStop(0.75, col);
+    gr.addColorStop(1, mix(col, '#000000', 0.6));
+    g.fillStyle = gr;
+    g.beginPath();
+    g.arc(rad, rad, rad * 0.97, 0, Math.PI * 2);
+    g.fill();
+    return c;
   }
 
   private softShadow(cell: number): Sprite {
