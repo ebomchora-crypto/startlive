@@ -50,7 +50,7 @@ describe('formato 4:5', () => {
     const l = applyFormat45(defaultLayout());
     const top = FRAME_45.y;
     const bottom = FRAME_45.y + FRAME_45.h;
-    for (const id of ['title', 'statPoints', 'statTime', 'lives', 'board', 'giftTitle', 'gifts', 'alert'] as const) {
+    for (const id of ['title', 'subtitle', 'statPoints', 'statTime', 'lives', 'board', 'giftTitle', 'gifts', 'alert'] as const) {
       const e = l.elements[id];
       expect(e.y).toBeGreaterThanOrEqual(top);
       expect(e.y + e.h).toBeLessThanOrEqual(bottom);

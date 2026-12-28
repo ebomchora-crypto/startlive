@@ -127,16 +127,19 @@ export const FRAME_45 = { y: (CANVAS_H - 1350) / 2, h: 1350 } as const;
 export function applyFormat45(base: Layout): Layout {
   const l: Layout = JSON.parse(JSON.stringify(base)) as Layout;
   const y0 = FRAME_45.y;
-  for (const id of ['subtitle', 'ranking', 'events'] as ElementId[]) l.elements[id].visible = false;
-  l.elements.title = { ...l.elements.title, x: 40, y: y0 + 6, w: 1000, h: 70 };
+  for (const id of ['ranking', 'events'] as ElementId[]) l.elements[id].visible = false;
+  l.elements.title = { ...l.elements.title, x: 40, y: y0 + 4, w: 1000, h: 56 };
+  // Chamada para participar (o texto padrão antigo dizia que a cobra joga sozinha, o que desanima o chat).
+  const sub = l.elements.subtitle;
+  l.elements.subtitle = { ...sub, visible: true, x: 40, y: y0 + 58, w: 1000, h: 34, text: !sub.text || sub.text.startsWith('A cobra joga sozinha') ? '💬 Comente CIMA · BAIXO · ESQUERDA · DIREITA e guie a cobra!' : sub.text };
   const stats: ElementId[] = ['statPoints', 'statSize', 'statRecord', 'statTime'];
   stats.forEach((id, i) => {
-    l.elements[id] = { ...l.elements[id], x: 40 + i * 255, y: y0 + 82, w: 235, h: 84, fontScale: 0.8 };
+    l.elements[id] = { ...l.elements[id], x: 40 + i * 255, y: y0 + 96, w: 235, h: 78, fontScale: 0.78 };
   });
-  l.elements.lives = { ...l.elements.lives, x: 40, y: y0 + 172, w: 300, h: 30 };
-  l.elements.status = { ...l.elements.status, x: 340, y: y0 + 172, w: 400, h: 30 };
-  l.elements.golden = { ...l.elements.golden, x: 740, y: y0 + 172, w: 300, h: 30 };
-  l.elements.board = { ...l.elements.board, x: 30, y: y0 + 208, w: 1020, h: 826 };
+  l.elements.lives = { ...l.elements.lives, x: 40, y: y0 + 178, w: 300, h: 30 };
+  l.elements.status = { ...l.elements.status, x: 340, y: y0 + 178, w: 400, h: 30 };
+  l.elements.golden = { ...l.elements.golden, x: 740, y: y0 + 178, w: 300, h: 30 };
+  l.elements.board = { ...l.elements.board, x: 30, y: y0 + 212, w: 1020, h: 822 };
   l.elements.giftTitle = { ...l.elements.giftTitle, x: 40, y: y0 + 1038, w: 1000, h: 30 };
   l.elements.gifts = { ...l.elements.gifts, x: 40, y: y0 + 1072, w: 1000, h: 272, cols: 6 };
   l.elements.alert = { ...l.elements.alert, x: 40, y: y0 + 214, w: 1000, h: 150 };
