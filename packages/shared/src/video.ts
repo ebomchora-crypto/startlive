@@ -129,9 +129,9 @@ export function applyFormat45(base: Layout): Layout {
   const y0 = FRAME_45.y;
   for (const id of ['ranking', 'events'] as ElementId[]) l.elements[id].visible = false;
   l.elements.title = { ...l.elements.title, x: 40, y: y0 + 4, w: 1000, h: 56 };
-  // Chamada para participar (o texto padrão antigo dizia que a cobra joga sozinha, o que desanima o chat).
+  // Chamada para presentes (live de presentes): mostra o que cada um faz. Só troca o texto padrão antigo; um texto seu é mantido.
   const sub = l.elements.subtitle;
-  l.elements.subtitle = { ...sub, visible: true, x: 40, y: y0 + 58, w: 1000, h: 34, text: !sub.text || sub.text.startsWith('A cobra joga sozinha') ? '💬 Comente CIMA · BAIXO · ESQUERDA · DIREITA e guie a cobra!' : sub.text };
+  l.elements.subtitle = { ...sub, visible: true, x: 40, y: y0 + 58, w: 1000, h: 34, text: !sub.text || sub.text.startsWith('A cobra joga sozinha') ? '🌹 Rosa = 1 maçã · 🎩 Chapéu = 10 bombas · 🦁 Leão = FIM da live' : sub.text };
   const stats: ElementId[] = ['statPoints', 'statSize', 'statRecord', 'statTime'];
   stats.forEach((id, i) => {
     l.elements[id] = { ...l.elements[id], x: 40 + i * 255, y: y0 + 96, w: 235, h: 78, fontScale: 0.78 };
