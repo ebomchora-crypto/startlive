@@ -11,6 +11,7 @@ import {
 } from '@startlive/shared';
 import type { AlertItem, GameSession } from './session';
 import { AmbientFx } from './fx';
+import { Scene3D } from './render3d';
 
 export { W, H };
 
@@ -114,6 +115,11 @@ export class OverlayRenderer {
   private scale = 1;
 
   private ambient = new AmbientFx();
+  /** Câmera 3D diagonal seguindo a cobra (desligue com &cam=2d). */
+  view3d = false;
+  private scene3d = new Scene3D();
+  private vw = 0;
+  private vh = 0;
   /** Faixa visível (formato 4:5): o resto da tela fica preto. */
   frame: { y: number; h: number } | null = null;
   private below: HTMLCanvasElement | null = null;
@@ -158,10 +164,10 @@ export class OverlayRenderer {
   }
 
   /** Centro (em pixels do design 1080×1920) de uma célula do tabuleiro, para partículas. */
-  cellCenter = (x: number, y: number) => ({
-    x: this.bx + (x + 0.5) * this.cell,
-    y: this.by + (y + 0.5) * this.cell,
-  });
+  cellCenter = (x: number, y: number) => {
+    if (this.view3d) return this.scene3d.cellCenter(x, y);
+    return { x: this.bx + (x + 0.5) * this.cell, y: this.by + (y + 0.5) * this.cell };
+  };
 
   /* ---------------------------------------------------------------- */
   /* Imagens e sprites                                                   */
@@ -187,7 +193,7 @@ export class OverlayRenderer {
     return c;
   }
 
-  private sprite(key: string, w: number, h: number, draw: (g: Ctx) => void): Sprite {
+  sprite(key: string, w: number, h: number, draw: (g: Ctx) => void): Sprite {
     let s = this.sprites.get(key);
     if (!s) {
       if (this.sprites.size > 400) this.sprites.clear();
@@ -628,15 +634,19 @@ export class OverlayRenderer {
     const be = st.layout.elements.board;
     const th = st.theme;
     const pad = 28;
-    const cell = Math.max(4, Math.floor(Math.min((be.w - pad * 2) / cols, (be.h - pad * 2) / rows)));
-    const key = `${cols}x${rows}|${cell}|${be.radius}|${be.x}|${be.y}|${be.w}|${be.h}|${th.boardColor1}|${th.boardColor2}|${th.frameColor1}|${th.frameColor2}|${this.scale}`;
+    const cell = this.view3d
+      ? Math.max(4, Math.floor((be.w - pad * 2) / cols))
+      : Math.max(4, Math.floor(Math.min((be.w - pad * 2) / cols, (be.h - pad * 2) / rows)));
+    const key = `${this.view3d}|${cols}x${rows}|${cell}|${be.radius}|${be.x}|${be.y}|${be.w}|${be.h}|${th.boardColor1}|${th.boardColor2}|${th.frameColor1}|${th.frameColor2}|${this.scale}`;
     if (key === this.boardKey && this.boardLayer) return;
     this.boardKey = key;
     this.cell = cell;
-    const bw = cell * cols;
-    const bh = cell * rows;
-    this.bx = be.x + Math.floor((be.w - bw) / 2);
-    this.by = be.y + Math.floor((be.h - bh) / 2);
+    const bw = this.view3d ? be.w - pad * 2 : cell * cols;
+    const bh = this.view3d ? be.h - pad * 2 : cell * rows;
+    this.vw = bw;
+    this.vh = bh;
+    this.bx = this.view3d ? be.x + pad : be.x + Math.floor((be.w - bw) / 2);
+    this.by = this.view3d ? be.y + pad : be.y + Math.floor((be.h - bh) / 2);
 
     const cw = bw + pad * 2;
     const ch = bh + pad * 2;
@@ -693,7 +703,7 @@ export class OverlayRenderer {
     g.save();
     rr(g, pad, pad, bw, bh, be.radius);
     g.clip();
-    for (let y = 0; y < rows; y++) {
+    for (let y = 0; y < (this.view3d ? 0 : rows); y++) {
       for (let x = 0; x < cols; x++) {
         const px = pad + x * cell;
         const py = pad + y * cell;
@@ -743,6 +753,14 @@ export class OverlayRenderer {
     ctx.globalAlpha = be.opacity;
     if (this.boardLayer) ctx.drawImage(this.boardLayer, this.bx - pad, this.by - pad, this.boardLayer.width / this.scale, this.boardLayer.height / this.scale);
 
+    if (this.view3d) {
+      this.scene3d.draw(this, ctx, s, { x: this.bx, y: this.by, w: this.vw, h: this.vh }, be.radius);
+      if (e.phase === 'ended') this.drawEnded(ctx, s);
+      else if (e.phase === 'gameover') this.drawGameOver(ctx, s);
+      else if (e.readyLeft > 0) this.drawReady(ctx, s);
+      ctx.globalAlpha = 1;
+      return;
+    }
     const cell = this.cell;
     const t = s.now / 1000;
     for (const a of e.apples) {
@@ -760,7 +778,7 @@ export class OverlayRenderer {
     ctx.globalAlpha = 1;
   }
 
-  private drawApple(ctx: Ctx, cx: number, cy: number, cell: number, t: number, color: string): void {
+  drawApple(ctx: Ctx, cx: number, cy: number, cell: number, t: number, color: string): void {
     const size = Math.ceil(cell * 1.1);
     const sp = this.sprite(`apple|${color}|${size}`, size, size, (g) => {
       const r = cell * 0.36;
@@ -789,7 +807,7 @@ export class OverlayRenderer {
     ctx.drawImage(sp.canvas, cx - w / 2, cy - w / 2, w, w);
   }
 
-  private drawGolden(ctx: Ctx, cx: number, cy: number, cell: number, t: number): void {
+  drawGolden(ctx: Ctx, cx: number, cy: number, cell: number, t: number): void {
     const size = Math.ceil(cell * 2);
     const halo = this.sprite(`halo|${size}`, size, size, (g) => {
       const gr = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
@@ -821,45 +839,39 @@ export class OverlayRenderer {
   }
 
   private drawBombs(ctx: Ctx, s: GameSession): void {
-    const cell = this.cell;
     const t = s.now / 1000;
-    const size = Math.ceil(cell * 1.3);
-    for (const b of s.engine.bombs) {
-      const dying = b.life < 3000;
-      const blink = dying && Math.floor(t * 8) % 2 === 0;
-      const sp = this.sprite(`bomb|${blink ? 1 : 0}|${size}`, size, size, (g) => {
-        const r = cell * 0.36;
-        const mx = size / 2;
-        const my = size / 2 + r * 0.25;
-        const halo = g.createRadialGradient(mx, my, r * 0.6, mx, my, r * 1.5);
-        halo.addColorStop(0, 'rgba(255,61,113,0.55)');
-        halo.addColorStop(1, 'rgba(255,61,113,0)');
-        g.fillStyle = halo;
-        g.fillRect(0, 0, size, size);
-        const gr = g.createRadialGradient(mx - r * 0.3, my - r * 0.3, r * 0.1, mx, my, r);
-        gr.addColorStop(0, blink ? '#ff8fab' : '#6b6b85');
-        gr.addColorStop(1, blink ? '#ff3d71' : '#14141f');
-        g.fillStyle = gr;
-        g.beginPath();
-        g.arc(mx, my, r, 0, Math.PI * 2);
-        g.fill();
-        g.strokeStyle = '#d9b27a';
-        g.lineWidth = 3;
-        g.beginPath();
-        g.moveTo(mx + r * 0.3, my - r * 0.8);
-        g.quadraticCurveTo(mx + r * 0.7, my - r * 1.3, mx + r * 0.5, my - r * 1.5);
-        g.stroke();
-      });
-      const cx = this.bx + (b.x + 0.5) * cell;
-      const cy = this.by + (b.y + 0.5) * cell;
-      ctx.drawImage(sp.canvas, cx - sp.w / 2, cy - sp.h / 2 + 2, sp.w, sp.h);
-      // pavio piscando
+    for (const b of s.engine.bombs) this.drawBombAt(ctx, b, this.bx + (b.x + 0.5) * this.cell, this.by + (b.y + 0.5) * this.cell, this.cell, t);
+  }
+
+  drawBombAt(ctx: Ctx, b: { x: number; y: number; life: number }, cx: number, cy: number, cell: number, t: number): void {
+    const size = Math.max(8, Math.ceil(cell * 1.3 / 4) * 4);
+    const dying = b.life < 3000;
+    const blink = dying && Math.floor(t * 8) % 2 === 0;
+    const sp = this.sprite(`bomb|${blink ? 1 : 0}|${size}`, size, size, (g) => {
       const r = cell * 0.36;
-      ctx.fillStyle = Math.floor(t * 10) % 2 === 0 ? '#ffd166' : '#ff7a3d';
-      ctx.beginPath();
-      ctx.arc(cx + r * 0.5, cy + r * 0.25 - r * 1.5 + 2, 4, 0, Math.PI * 2);
-      ctx.fill();
-    }
+      const mx = size / 2;
+      const my = size / 2 + r * 0.25;
+      const gr = g.createRadialGradient(mx - r * 0.3, my - r * 0.3, r * 0.1, mx, my, r);
+      gr.addColorStop(0, blink ? '#ff8fab' : '#6b6b85');
+      gr.addColorStop(1, blink ? '#ff3d71' : '#14141f');
+      g.fillStyle = gr;
+      g.beginPath();
+      g.arc(mx, my, r, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = '#d9b27a';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(mx + r * 0.3, my - r * 0.8);
+      g.quadraticCurveTo(mx + r * 0.7, my - r * 1.3, mx + r * 0.5, my - r * 1.5);
+      g.stroke();
+    });
+    ctx.drawImage(sp.canvas, cx - sp.w / 2, cy - sp.h / 2 + 2, sp.w, sp.h);
+    // pavio piscando
+    const r = cell * 0.36;
+    ctx.fillStyle = Math.floor(t * 10) % 2 === 0 ? '#ffd166' : '#ff7a3d';
+    ctx.beginPath();
+    ctx.arc(cx + r * 0.5, cy + r * 0.25 - r * 1.5 + 2, 4, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   private drawSnake(ctx: Ctx, s: GameSession): void {
@@ -983,7 +995,7 @@ export class OverlayRenderer {
   }
 
   /** Esfera com luz de cima/esquerda (dá volume 3D); em cache por cor e tamanho. */
-  private sphere(rawColor: string, cell: number): Sprite {
+  sphere(rawColor: string, cell: number): Sprite {
     const color = this.safeHex(rawColor);
     const d = Math.max(8, Math.round(cell));
     return this.sprite(`sph|${color}|${d}`, d, d, (g) => {
@@ -1019,7 +1031,7 @@ export class OverlayRenderer {
     return c;
   }
 
-  private softShadow(cell: number): Sprite {
+  softShadow(cell: number): Sprite {
     const d = Math.max(8, Math.round(cell));
     return this.sprite(`shd|${d}`, d, d, (g) => {
       const r = d / 2;
@@ -1111,7 +1123,7 @@ export class OverlayRenderer {
   }
 
   /** `mix` devolve rgb(); o brilho neon precisa de #rrggbb: converte quando preciso. */
-  private safeHex(c: string): string {
+  safeHex(c: string): string {
     if (c.startsWith('#')) return c;
     const m = /(\d+)\D+(\d+)\D+(\d+)/.exec(c);
     if (!m) return '#7dffb2';
@@ -1139,8 +1151,8 @@ export class OverlayRenderer {
 
   private boardBox(s: GameSession): { x: number; y: number; w: number; h: number; cx: number; cy: number; u: number } {
     const e = s.engine;
-    const w = this.cell * e.cols;
-    const h = this.cell * e.rows;
+    const w = this.view3d ? this.vw : this.cell * e.cols;
+    const h = this.view3d ? this.vh : this.cell * e.rows;
     return { x: this.bx, y: this.by, w, h, cx: this.bx + w / 2, cy: this.by + h / 2, u: Math.min(1, w / 900) };
   }
 
@@ -1394,53 +1406,74 @@ export class OverlayRenderer {
       end: ['#c9b6ff', '#7c4dff'],
     };
     const [c1, c2] = colors[alert.kind];
-    const { x, y, w, h } = e;
+    const { w, h } = e;
     const k = Math.min(w / 960, h / 176);
     const fs = e.fontScale;
-
-    ctx.save();
-    ctx.globalAlpha = alpha * e.opacity;
-    // sombra barata: dois retângulos translúcidos deslocados
-    ctx.fillStyle = 'rgba(0,0,0,0.18)';
-    rr(ctx, x + 4 * k, y + 10 * k, w, h, e.radius);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,0.12)';
-    rr(ctx, x + 8 * k, y + 18 * k, w, h, e.radius);
-    ctx.fill();
-    ctx.fillStyle = rgba(e.bg, Math.max(0.5, e.bgAlpha));
-    rr(ctx, x, y, w, h, e.radius);
-    ctx.fill();
+    // entra deslizando com um quique e sai suave
+    const tin = Math.min(1, age / 450);
+    const tout = Math.min(1, Math.max(0, (age - (alert.duration - 300)) / 300));
+    const x = e.x + (1 - easeOutBack(tin)) * -(w + 80) + tout * (w + 80) * 0.35;
+    const y = e.y;
     const border = ctx.createLinearGradient(x, y, x + w, y);
     border.addColorStop(0, c1);
     border.addColorStop(1, c2);
-    if (e.borderWidth > 0) {
-      ctx.strokeStyle = border;
-      ctx.lineWidth = e.borderWidth * k;
+
+    ctx.save();
+    ctx.globalAlpha = alpha * e.opacity;
+    // cartão de vidro em cache (sombra, degradê, brilho e borda)
+    const pad = 24;
+    const card = this.sprite(`acard|${alert.kind}|${Math.round(w)}|${Math.round(h)}`, w + pad * 2, h + pad * 2, (g) => {
+      this.paintGlass(g, pad, pad, w, h, e.radius, c1, e.bg, Math.max(0.78, e.bgAlpha), Math.max(3, e.borderWidth));
+      // faixa de cor no topo do cartão
+      const bar = g.createLinearGradient(pad, 0, pad + w, 0);
+      bar.addColorStop(0, c1);
+      bar.addColorStop(1, c2);
+      g.save();
+      rr(g, pad, pad, w, h, e.radius);
+      g.clip();
+      g.fillStyle = bar;
+      g.fillRect(pad, pad, w, 7 * k);
+      g.restore();
+    });
+    ctx.drawImage(card.canvas, x - pad, y - pad, card.w, card.h);
+
+    // reflexo que passa pelo cartão logo depois de entrar
+    const sweep = (age - 450) / 700;
+    if (sweep > 0 && sweep < 1) {
+      ctx.save();
       rr(ctx, x, y, w, h, e.radius);
-      ctx.stroke();
+      ctx.clip();
+      const sx = x - 200 + sweep * (w + 400);
+      const sg = ctx.createLinearGradient(sx - 70, 0, sx + 70, 0);
+      sg.addColorStop(0, 'rgba(255,255,255,0)');
+      sg.addColorStop(0.5, 'rgba(255,255,255,0.28)');
+      sg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.moveTo(sx - 70, y);
+      ctx.lineTo(sx + 70, y);
+      ctx.lineTo(sx + 10, y + h);
+      ctx.lineTo(sx - 130, y + h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
 
-    // medalhão com a arte do presente
+    // medalhão com a arte do presente (cresce com quique)
     const cx = x + 100 * k;
     const cy = y + h / 2 - 4 * k;
-    const haloSize = Math.ceil(190 * k);
-    const halo = this.sprite(`ahalo|${c1}|${haloSize}`, haloSize, haloSize, (g) => {
-      const gr = g.createRadialGradient(haloSize / 2, haloSize / 2, 10 * k, haloSize / 2, haloSize / 2, haloSize / 2);
-      gr.addColorStop(0, rgba(c1, 0.55));
-      gr.addColorStop(1, rgba(c1, 0));
-      g.fillStyle = gr;
-      g.fillRect(0, 0, haloSize, haloSize);
-    });
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    const pop = easeOutBack(Math.min(1, Math.max(0, (age - 150) / 450)));
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
     ctx.beginPath();
-    ctx.arc(cx, cy, 66 * k, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 70 * k * pop, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = border;
-    ctx.lineWidth = 3 * k;
+    ctx.lineWidth = 4 * k;
     ctx.stroke();
     const img = alert.image ? this.image(alert.image) : null;
-    if (img) ctx.drawImage(img, cx - 54 * k, cy - 54 * k, 108 * k, 108 * k);
-    else this.putText(ctx, alert.emoji, 800, 72 * k, '#ffffff', cx - 50 * k, cy + 4 * k, 100 * k, 'center');
+    const is = 118 * k * pop;
+    if (img) ctx.drawImage(img, cx - is / 2, cy - is / 2, is, is);
+    else this.putText(ctx, alert.emoji, 800, 72 * k * pop, '#ffffff', cx - 50 * k, cy + 4 * k, 100 * k, 'center');
 
     // textos
     const tx = x + 200 * k;

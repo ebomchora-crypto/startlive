@@ -12,7 +12,7 @@ import { WorkerClient } from '@/lib/ws-client';
 /**
  * Overlay para OBS / TikTok LIVE Studio.
  * URL: /overlay?ws=<url do worker>&token=<token da overlay>
- * Opcionais: &mute=1 (sem som) · &demo=1 (eventos falsos locais, sem worker) · &fps=60 (limite de quadros) · &yt=<link do YouTube>&yv=0-100 (música de fundo) · &fx=0 (sem animações) · &viz=sim|mic|file|off (barras de som) · &q=0.3–1 (qualidade/resolução fixa; sem isso ajusta sozinho)
+ * Opcionais: &mute=1 (sem som) · &demo=1 (eventos falsos locais, sem worker) · &fps=60 (limite de quadros) · &yt=<link do YouTube>&yv=0-100 (música de fundo) · &cam=2d (visão de cima, sem 3D) · &fx=0 (sem animações) · &viz=sim|mic|file|off (barras de som) · &q=0.3–1 (qualidade/resolução fixa; sem isso ajusta sozinho)
  */
 export default function OverlayPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -60,6 +60,7 @@ export default function OverlayPage() {
     const cssW = () => canvas.clientWidth || window.innerWidth;
     let scale = fixedScale ?? Math.min(1, Math.max(0.4, (cssW() * (window.devicePixelRatio || 1)) / 1080));
     const renderer = new OverlayRenderer(canvas, scale);
+    renderer.view3d = q.get('cam') !== '2d';
     if (fmt45) renderer.frame = { y: FRAME_45.y, h: FRAME_45.h };
     let costSum = 0;
     let costN = 0;
